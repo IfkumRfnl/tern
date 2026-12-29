@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -108,6 +109,18 @@ internal class AppUpdate(private val app: Context, private val prefs: PrefsSourc
         }
     }
 
+    /**
+     * The window has the user again, after Android asked something. Of a no to "install unknown apps" Android says nothing; of
+     * anything else it does, and if it went in, this is over soon.
+     */
+    fun resumed() {
+        if (flow.value.step != Step.Installing) return
+        scope.launch {
+            delay(if (app.packageManager.canRequestPackageInstalls()) LONG else SHORT)
+            if (flow.value.step == Step.Installing) failed("")
+        }
+    }
+
     fun failed(why: String) {
         flow.value = State(files.known(), Step.Ready, why)
     }
@@ -120,6 +133,8 @@ internal class AppUpdate(private val app: Context, private val prefs: PrefsSourc
         private val EVERY = TimeUnit.HOURS.toMillis(6)
         private val AWAY = TimeUnit.MINUTES.toMillis(10)
         const val QUIET = "quiet"
+        private const val SHORT = 300L
+        private const val LONG = 20_000L
 
         /** The one whose window was open last: whom Android's answer is for. */
         @Volatile

@@ -78,7 +78,7 @@ internal fun updateLine(app: AppModel): UpdateLine? {
             release != null -> words(state, release)
             else -> state.trouble.ifEmpty { "No newer version is known" }
         },
-        action = if (release != null && isIdle) "Update" else "Look now",
+        action = if (release != null) "Update" else "Look now",
         enabled = isIdle,
         automatic = prefs.updates,
         source = Release.HOME,

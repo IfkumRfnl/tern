@@ -167,6 +167,8 @@ internal class Phone(private val app: Context) {
 
     /** What other places show of the app: the widget, the shortcuts of its icon. */
     private fun outside() {
+        // Presence tells only of those who come back.
+        update?.came()
         shortcuts.kept(backend.prefs.shortcuts)
         shortcuts.show()
         backend.removed = { handler.post { shortcuts.forget(it) } }
@@ -235,7 +237,10 @@ internal class Phone(private val app: Context) {
         override fun onActivityStopped(activity: Activity) = presence.stopped()
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityResumed(activity: Activity) {
+            update?.resumed()
+        }
+
         override fun onActivityPaused(activity: Activity) = Unit
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) = Unit
