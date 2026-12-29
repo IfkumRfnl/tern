@@ -1,0 +1,133 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Asked for when something is dictated. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- For a headset's microphone; granted without a question. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Only for AloudService: a reply is read aloud on while the app is not in front. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Notifications while the app is away, if the user turns them on: WatchService keeps the connections. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- The app's own new versions (AppUpdate); Android asks the user once. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Asked for when the composer's camera is opened. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+    <application
+        android:name=".TernApp"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:networkSecurityConfig="@xml/${networkSecurity}"
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@style/Tern">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|navigation"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tern" />
+                <data android:scheme="t3-thread" />
+            </intent-filter>
+            <!-- Not verified: it is T3's address. Whoever wants it here switches it on in the system's settings. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="app.t3.codes" />
+                <data android:pathPrefix="/threads/" />
+                <data android:path="/new" />
+            </intent-filter>
+        </activity>
+        <!-- Only for the camera app's answer. Does nothing at the start. -->
+        <provider
+            android:name=".live.CameraFile"
+            android:authorities="${applicationId}.camera"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name=".live.SharedFiles"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <receiver android:name=".live.ThreadsWidget" android:exported="false" android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_threads" />
+        </receiver>
+        <receiver android:name=".live.UsageWidget" android:exported="false" android:label="@string/widget_usage_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_usage" />
+        </receiver>
+        <!-- Off until a machine is known that has such widgets. -->
+        <receiver android:name=".widgets.HomeWidgetProvider" android:exported="false" android:enabled="false" android:label="@string/widget_home_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_home" />
+        </receiver>
+        <receiver android:name=".widgets.HomeWidgetReceiver" android:exported="false" />
+        <activity android:name=".widgets.HomeWidgetChooser" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:label="@string/widget_home_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".widgets.HomeWidgetAct" android:exported="false" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay" />
+        <!-- Up while the user wants notifications (Settings, Notifications). -->
+        <service android:name=".live.WatchService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the connection to the user's own computers to notify when an agent there finishes or asks something" />
+        </service>
+        <!-- From the tap on "Read aloud" to the end of the reading. BuildRulesTest allows no other than these two. -->
+        <service android:name="dev.terncode.feature.voice.AloudService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <!-- What Android says of an update of the app, and the update itself while the app is away. -->
+        <receiver android:name=".live.UpdateAnswer" android:exported="false" />
+        <service android:name=".live.UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- The profile installer is the only initializer allowed at start (plan 2.5). -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" tools:node="remove" />
+            <meta-data android:name="androidx.lifecycle.ProcessLifecycleInitializer" tools:node="remove" />
+        </provider>
+    </application>
+</manifest>

@@ -1,0 +1,95 @@
+-- What the user wrote and how the phone gets in. Never thrown away; changed by migrations only.
+
+CREATE TABLE env (
+  env_id TEXT NOT NULL PRIMARY KEY,
+  label TEXT NOT NULL,
+  tint INTEGER NOT NULL,
+  enabled INTEGER NOT NULL,
+  routes_json TEXT NOT NULL,
+  descriptor_json TEXT,
+  server_version TEXT,
+  last_ok_route TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+-- AES-GCM; the key is not in this file.
+CREATE TABLE secret (
+  key TEXT NOT NULL PRIMARY KEY,
+  iv BLOB NOT NULL,
+  ciphertext BLOB NOT NULL
+);
+
+-- Written before anything is sent. `seq` is the order of the first write; `state` is the outbox's own.
+CREATE TABLE outbox (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  command_id TEXT NOT NULL UNIQUE,
+  env_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  message_id TEXT,
+  payload TEXT NOT NULL,
+  state TEXT NOT NULL
+);
+
+CREATE INDEX outbox_env ON outbox (env_id, seq);
+
+-- Machines that are being connected. A row that is there at a start was left by a process that died meanwhile.
+CREATE TABLE connecting (
+  env_id TEXT NOT NULL PRIMARY KEY
+);
+
+envs:
+SELECT * FROM env ORDER BY updated_at, env_id;
+
+putEnv:
+INSERT OR REPLACE INTO env VALUES ?;
+
+deleteEnv:
+DELETE FROM env WHERE env_id = ?;
+
+setLastRoute:
+UPDATE env SET last_ok_route = ? WHERE env_id = ?;
+
+selectSecret:
+SELECT iv, ciphertext FROM secret WHERE key = ?;
+
+putSecret:
+INSERT OR REPLACE INTO secret VALUES (?, ?, ?);
+
+deleteSecret:
+DELETE FROM secret WHERE key = ?;
+
+secretKeys:
+SELECT key FROM secret WHERE key >= :from AND key < :until ORDER BY key;
+
+deleteSecrets:
+DELETE FROM secret WHERE key >= :from AND key < :until;
+
+outboxRows:
+SELECT command_id, thread_id, message_id, payload, state FROM outbox WHERE env_id = ? ORDER BY seq;
+
+outboxKeys:
+SELECT command_id, thread_id FROM outbox WHERE env_id = ? ORDER BY seq;
+
+outboxRow:
+SELECT command_id, thread_id, message_id, payload, state FROM outbox WHERE command_id = ? AND env_id = ?;
+
+setOutboxState:
+UPDATE outbox SET state = ? WHERE command_id = ? AND env_id = ?;
+
+addOutbox:
+INSERT INTO outbox (command_id, env_id, thread_id, message_id, payload, state) VALUES (?, ?, ?, ?, ?, ?);
+
+deleteOutboxOf:
+DELETE FROM outbox WHERE env_id = ?;
+
+isConnecting:
+SELECT count(*) FROM connecting WHERE env_id = ?;
+
+putConnecting:
+INSERT OR REPLACE INTO connecting VALUES (?);
+
+deleteConnecting:
+DELETE FROM connecting WHERE env_id = ?;
+
+deleteOutbox:
+DELETE FROM outbox WHERE command_id = ? AND env_id = ?;

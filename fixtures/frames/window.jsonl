@@ -1,0 +1,7 @@
+{"t":5189,"note":"long run ended, nothing acked","chunks":8,"values":22,"valuesOnAckedSocket":290}
+{"t":5692,"note":"one ack","chunks":9,"values":290}
+{"t":11211,"note":"second run, no acks yet","newChunks":8,"eventsOnAckedSocket":681}
+{"t":13714,"note":"second run, 0 acks at once","chunksReleased":0,"eventsOnAckedSocket":878}
+{"t":16227,"note":"second run, 1 acks at once","chunksReleased":1,"eventsOnAckedSocket":1070}
+{"t":18728,"note":"second run, 2 acks at once","chunksReleased":2,"eventsOnAckedSocket":1256}
+{"t":21229,"note":"second run, 3 acks at once","chunksReleased":3,"eventsOnAckedSocket":1449}

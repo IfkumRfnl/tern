@@ -1,0 +1,29 @@
+# Start-up and inbox code compiled at install, until M5 generates a profile on the phone. Merged into the app's profile;
+# the names are rewritten by R8.
+HSPLdev/terncode/feature/inbox/**->**(**)**
+HSPLdev/terncode/design/**->**(**)**
+HSPLdev/terncode/nav/**->**(**)**
+HSPLdev/terncode/shell/**->**(**)**
+HSPLdev/terncode/MainActivity;->**(**)**
+HSPLdev/terncode/TernApp;->**(**)**
+# Libraries the start runs through whose own profiles cover only a part (evidence/T-0402/README.md).
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlin/collections/**->**(**)**
+HSPLkotlin/jvm/internal/**->**(**)**
+HSPLandroidx/activity/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLandroidx/savedstate/**->**(**)**
+HSPLandroidx/startup/**->**(**)**
+Lkotlinx/coroutines/**;
+Lkotlin/collections/**;
+Lkotlin/jvm/internal/**;
+Landroidx/activity/**;
+Landroidx/lifecycle/**;
+Landroidx/savedstate/**;
+Landroidx/startup/**;
+Ldev/terncode/feature/inbox/**;
+Ldev/terncode/design/**;
+Ldev/terncode/nav/**;
+Ldev/terncode/shell/**;
+Ldev/terncode/MainActivity;
+Ldev/terncode/TernApp;

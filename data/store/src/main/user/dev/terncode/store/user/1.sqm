@@ -1,0 +1,4 @@
+-- T-0104e: the mark of a machine that is being connected.
+CREATE TABLE IF NOT EXISTS connecting (
+  env_id TEXT NOT NULL PRIMARY KEY
+);

@@ -1,0 +1,213 @@
+class dev.terncode.markdown.Align
+    static dev.terncode.markdown.Align valueOf(java.lang.String)
+    static dev.terncode.markdown.Align[] values()
+    static kotlin.enums.EnumEntries getEntries()
+class dev.terncode.markdown.Block
+    boolean equals(java.lang.Object)
+    boolean getGap()
+    dev.terncode.markdown.Frame getFrame()
+    int hashCode()
+    java.lang.String toString()
+    long getKey()
+class dev.terncode.markdown.CodeChunk
+    dev.terncode.markdown.Fence getFence()
+    dev.terncode.markdown.Part getPart()
+    java.lang.String getText()
+    new(long, dev.terncode.markdown.Frame, boolean, dev.terncode.markdown.Fence, java.lang.String, dev.terncode.markdown.Part)
+class dev.terncode.markdown.CodeKind
+    static dev.terncode.markdown.CodeKind valueOf(java.lang.String)
+    static dev.terncode.markdown.CodeKind[] values()
+    static kotlin.enums.EnumEntries getEntries()
+class dev.terncode.markdown.Fence
+    boolean equals(java.lang.Object)
+    dev.terncode.markdown.CodeKind getKind()
+    int hashCode()
+    java.lang.String getInfo()
+    java.lang.String getLanguage()
+    long getGroup()
+    new(long, dev.terncode.markdown.CodeKind, java.lang.String)
+class dev.terncode.markdown.Fence$Companion
+    java.lang.String languageOf(java.lang.String)
+class dev.terncode.markdown.Frame
+    boolean equals(java.lang.Object)
+    boolean opens(int)
+    dev.terncode.markdown.LevelKind kind(int)
+    int getDepth()
+    int hashCode()
+    long number(int)
+    new(long[])
+class dev.terncode.markdown.Frame$Companion
+    dev.terncode.markdown.Frame getNONE()
+class dev.terncode.markdown.Heading
+    dev.terncode.markdown.RichText getText()
+    int getLevel()
+    new(long, dev.terncode.markdown.Frame, boolean, int, dev.terncode.markdown.RichText)
+class dev.terncode.markdown.HtmlText
+    java.lang.String getText()
+    new(long, dev.terncode.markdown.Frame, boolean, java.lang.String)
+class dev.terncode.markdown.ImageBlock
+    dev.terncode.markdown.Target getTarget()
+    java.lang.String getAlt()
+    new(long, dev.terncode.markdown.Frame, boolean, dev.terncode.markdown.Target, java.lang.String)
+class dev.terncode.markdown.LevelKind
+    static dev.terncode.markdown.LevelKind valueOf(java.lang.String)
+    static dev.terncode.markdown.LevelKind[] values()
+    static kotlin.enums.EnumEntries getEntries()
+class dev.terncode.markdown.Limits
+class dev.terncode.markdown.Markdown
+    dev.terncode.markdown.MarkdownBlocks parse(java.lang.String, dev.terncode.markdown.MarkdownOptions)
+class dev.terncode.markdown.MarkdownBlocks
+    boolean isPlain()
+    dev.terncode.markdown.Block get(int)
+    int getDoneCount()
+    int getFirstChanged()
+    int getSize()
+    new(dev.terncode.markdown.Block[], int, java.util.List, int, boolean)
+class dev.terncode.markdown.MarkdownOptions
+    boolean getHtml()
+    boolean getMath()
+    boolean getSoftBreaks()
+    dev.terncode.markdown.Mentions getMentions()
+    new(boolean, boolean, dev.terncode.markdown.Mentions, boolean)
+    new(boolean, boolean, dev.terncode.markdown.Mentions, boolean, boolean, boolean)
+class dev.terncode.markdown.MarkdownStream
+    dev.terncode.markdown.MarkdownBlocks getBlocks()
+    dev.terncode.markdown.MarkdownBlocks update(java.lang.String, int)
+    new()
+    new(dev.terncode.markdown.MarkdownOptions)
+class dev.terncode.markdown.MediaSource
+    boolean getVideo()
+    java.lang.String getFragment()
+    java.lang.String getMime()
+    java.lang.String getName()
+class dev.terncode.markdown.MediaSource$Direct
+    java.lang.String getUri()
+    new(java.lang.String, boolean, java.lang.String, java.lang.String, java.lang.String)
+class dev.terncode.markdown.MediaSource$Host
+    boolean getRelative()
+    java.lang.String getPath()
+    new(java.lang.String, boolean, boolean, java.lang.String, java.lang.String, java.lang.String)
+class dev.terncode.markdown.MediaSources
+    dev.terncode.markdown.MediaSource resolve(java.lang.String, java.lang.String, boolean)
+    java.lang.String decode(java.lang.String)
+    java.lang.String mimeOfExtension(java.lang.String)
+    kotlin.Pair displaySize(float, float, float)
+interface dev.terncode.markdown.MediaSources$Classified
+class dev.terncode.markdown.MediaSources$Classified$Direct
+    boolean equals(java.lang.Object)
+    dev.terncode.markdown.MediaSources$Classified$Direct copy(java.lang.String)
+    int hashCode()
+    java.lang.String component1()
+    java.lang.String getUri()
+    java.lang.String toString()
+    new(java.lang.String)
+class dev.terncode.markdown.MediaSources$Classified$File
+    boolean component2()
+    boolean equals(java.lang.Object)
+    boolean getRelative()
+    dev.terncode.markdown.MediaSources$Classified$File copy(java.lang.String, boolean)
+    int hashCode()
+    java.lang.String component1()
+    java.lang.String getPath()
+    java.lang.String toString()
+    new(java.lang.String, boolean)
+class dev.terncode.markdown.Mentions
+    new()
+    new(java.util.Collection, java.util.Collection)
+class dev.terncode.markdown.Mentions$Companion
+    dev.terncode.markdown.Mentions getNONE()
+class dev.terncode.markdown.Paragraph
+    dev.terncode.markdown.RichText getText()
+    new(long, dev.terncode.markdown.Frame, boolean, dev.terncode.markdown.RichText)
+class dev.terncode.markdown.Part
+    boolean component4()
+    boolean component5()
+    boolean equals(java.lang.Object)
+    boolean getComplete()
+    boolean getFirst()
+    boolean getLast()
+    dev.terncode.markdown.Part copy(int, int, int, boolean, boolean)
+    int component1()
+    int component2()
+    int component3()
+    int getIndex()
+    int getLines()
+    int getWidest()
+    int hashCode()
+    java.lang.String toString()
+    new(int, int, int, boolean, boolean)
+class dev.terncode.markdown.RichText
+    boolean equals(java.lang.Object)
+    dev.terncode.markdown.Target target(int)
+    int end(int)
+    int getRunCount()
+    int hashCode()
+    int start(int)
+    int style(int)
+    java.lang.String getText()
+    java.lang.String toString()
+    new(java.lang.String, int[], dev.terncode.markdown.Target[])
+class dev.terncode.markdown.RichText$Companion
+    dev.terncode.markdown.RichText getEMPTY()
+    dev.terncode.markdown.RichText plain(java.lang.String)
+class dev.terncode.markdown.Rule
+    new(long, dev.terncode.markdown.Frame, boolean)
+class dev.terncode.markdown.Style
+class dev.terncode.markdown.TableChunk
+    dev.terncode.markdown.Part getPart()
+    dev.terncode.markdown.TableHead getHead()
+    java.util.List getRows()
+    long getGroup()
+    new(long, dev.terncode.markdown.Frame, boolean, long, dev.terncode.markdown.TableHead, java.util.List, dev.terncode.markdown.Part)
+class dev.terncode.markdown.TableHead
+    boolean equals(java.lang.Object)
+    dev.terncode.markdown.TableRow getCells()
+    int getColumns()
+    int hashCode()
+    java.util.List getAligns()
+    new(java.util.List, dev.terncode.markdown.TableRow)
+class dev.terncode.markdown.TableRow
+    boolean equals(java.lang.Object)
+    dev.terncode.markdown.RichText get(int)
+    int getSize()
+    int hashCode()
+    new(dev.terncode.markdown.RichText[])
+class dev.terncode.markdown.Target
+    boolean equals(java.lang.Object)
+    dev.terncode.markdown.Target getLink()
+    dev.terncode.markdown.TargetKind getKind()
+    int hashCode()
+    java.lang.String getHref()
+    java.lang.String getTitle()
+    java.lang.String toString()
+    new(dev.terncode.markdown.TargetKind, java.lang.String, java.lang.String, dev.terncode.markdown.Target)
+class dev.terncode.markdown.TargetKind
+    static dev.terncode.markdown.TargetKind valueOf(java.lang.String)
+    static dev.terncode.markdown.TargetKind[] values()
+    static kotlin.enums.EnumEntries getEntries()
+class dev.terncode.markdown.highlight.Highlight
+    int end(int)
+    int firstRun(int)
+    int getLineCount()
+    int getState()
+    int kind(int)
+    int lineStart(int)
+    int start(int, int)
+    new(int[], int[], int[], int)
+class dev.terncode.markdown.highlight.Highlighter
+    dev.terncode.markdown.highlight.Highlight cached(dev.terncode.markdown.highlight.Language, java.lang.String, int)
+    dev.terncode.markdown.highlight.Highlight highlight(dev.terncode.markdown.highlight.Language, dev.terncode.markdown.CodeChunk, int)
+    dev.terncode.markdown.highlight.Highlight highlight(dev.terncode.markdown.highlight.Language, java.lang.String, int, boolean)
+    new()
+    new(int)
+class dev.terncode.markdown.highlight.Inks
+    boolean isChats(java.lang.String)
+    int chat(int, boolean)
+    int of(int, boolean)
+class dev.terncode.markdown.highlight.Language
+    static dev.terncode.markdown.highlight.Language valueOf(java.lang.String)
+    static dev.terncode.markdown.highlight.Language[] values()
+    static kotlin.enums.EnumEntries getEntries()
+class dev.terncode.markdown.highlight.Language$Companion
+    dev.terncode.markdown.highlight.Language of(java.lang.String)
+class dev.terncode.markdown.highlight.Token

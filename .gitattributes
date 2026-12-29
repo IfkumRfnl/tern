@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ttf binary
+*.woff2 binary
+*.jar binary
+PLAN.md -text
+assets/icon.svg -text
+fixtures/diff/** -text

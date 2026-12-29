@@ -1,0 +1,6 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="6dp" android:orientation="horizontal" android:gravity="center_vertical">
+    <TextView android:id="@+id/home_text" android:layout_width="0dp" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textColor="@color/widget_text" android:layout_weight="1" />
+    <ImageView android:id="@+id/home_less" android:layout_width="36dp" android:layout_height="36dp" android:padding="9dp" android:background="@drawable/widget_home_fill" android:src="@drawable/widget_home_minus" />
+    <TextView android:id="@+id/home_said" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="17sp" android:textColor="@color/widget_text" android:minWidth="40dp" android:gravity="center" android:paddingHorizontal="6dp" android:textStyle="bold" />
+    <ImageView android:id="@+id/home_more" android:layout_width="36dp" android:layout_height="36dp" android:padding="9dp" android:background="@drawable/widget_home_fill" android:src="@drawable/widget_home_plus" />
+</LinearLayout>

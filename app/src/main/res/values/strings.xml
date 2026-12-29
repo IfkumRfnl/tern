@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name" translatable="false">Tern Code</string>
+    <string name="shortcut_new">New thread</string>
+    <string name="widget_name">Threads</string>
+    <string name="widget_about">What needs you, and a new thread</string>
+    <string name="widget_none">Nothing needs you</string>
+    <string name="widget_unknown">Open the app to see your threads</string>
+    <string name="widget_usage_name">Usage limits</string>
+    <string name="widget_usage_about">How much of your accounts\' limits is used, as Tern Code last knew</string>
+    <string name="widget_home_name">Agent widget</string>
+    <string name="widget_home_about">What an agent made for your home screen</string>
+    <string name="widget_home_none">Ask an agent to make a home screen widget, then open the app</string>
+    <string name="widget_home_gone">This widget is gone. Tap to choose another.</string>
+    <string name="widget_home_broken">This widget cannot be shown. Tap to open the app.</string>
+    <string name="widget_home_more">%1$s, more</string>
+    <string name="widget_home_less">%1$s, less</string>
+    <string name="widget_home_done">Done</string>
+    <string name="widget_home_open">Not done</string>
+</resources>

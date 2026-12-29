@@ -1,0 +1,36 @@
+S {"threadId":"thread-d69b5775-e556-410b-b37e-e0bea49bc5d4","recording":"sessions/delete.jsonl","socket":0,"request":"1"}
+V
+V
+C {"cursor":9053,"view":{"sync":"live","thread":{"createdAt":"2026-11-29T23:51:29.983Z","creationSource":"mobile","id":"thread-d69b5775-e556-410b-b37e-e0bea49bc5d4","interactionMode":"default","lineage":{"rootThreadId":"thread-d69b5775-e556-410b-b37e-e0bea49bc5d4"},"modelSelection":{"instanceId":"ternFake","model":"tern-fast"},"projectId":"project-99b9495f-f820-40ba-bc99-c14f634856e1","providerInstanceId":"ternFake","runtimeMode":"approval-required","title":"Deleted","updatedAt":"2026-11-29T23:51:29.983Z"},"updatedAt":"2026-11-29T23:51:29.983Z"}}
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+V
+C {"cursor":9084,"view":{"-":["thread","updatedAt"],"sync":"deleted"}}

@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Bench builds only: spike screens of S1 and S4, started by adb and by the macrobenchmarks. Synthetic content. -->
+    <application>
+        <activity
+            android:name="dev.terncode.spike.s4.S4Activity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:theme="@style/Tern"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|navigation" />
+        <activity android:name="dev.terncode.spike.s1.S1Activity" android:exported="true" android:theme="@style/Tern" />
+    </application>
+</manifest>

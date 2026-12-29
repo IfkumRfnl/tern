@@ -1,0 +1,27 @@
+diff --git a/apps/server/testkit/ProviderReplayFixtures.ts b/apps/server/testkit/ProviderReplayFixtures.ts
+index c52cb2f2..fc6bc1c5 100644
+--- a/apps/server/testkit/ProviderReplayFixtures.ts
++++ b/apps/server/testkit/ProviderReplayFixtures.ts
+@@ -7,12 +7,14 @@ import type {
+ import * as Effect from "effect/Effect";
+ import * as FileSystem from "effect/FileSystem";
+ import * as Path from "effect/Path";
++import * as Layer from "effect/Layer";
+ 
+ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+ import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+ import { readProviderReplayTranscript } from "@t3tools/provider-testing/replayTranscript";
+ import type { ProviderInstanceRegistry } from "../src/provider/ProviderInstanceRegistry.ts";
+ import { provideDeterministicTestRuntime } from "./DeterministicRuntime.ts";
++import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
+ import { ORCHESTRATOR_REPLAY_FIXTURES } from "./fixtures/index.ts";
+ import {
+   assertProviderNativeSubagentRootTurns,
+@@ -153,6 +155,7 @@ const runFixtureProvider = Effect.fn("runOrchestratorReplayFixture")(function* <
+ 
+   const result = yield* runOrchestratorV2ProviderReplayScenario(scenario, input.harness, {
+     settings: enabledInstanceSettings(input.driver),
++    ...(process.env.TERN_REPLAY_DB === undefined ? {} : { databaseLayer: SqlitePersistence.layerFromPath(`${process.env.TERN_REPLAY_DB}/${input.fixtureName}--${input.driver.driver}.sqlite`).pipe(Layer.provide(NodeServices.layer)) as never }),
+     ...(input.providerInstances === undefined
+       ? {}
+       : { providerInstances: input.providerInstances }),

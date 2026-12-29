@@ -1,0 +1,146 @@
+-- Everything here can be read again from the machines. A file of another schema version is thrown away, never migrated.
+
+-- Where the rows of a machine reach. `head` is the sequence and what the rows descend from, as JSON (ShellHead).
+CREATE TABLE shell_cursor (
+  env_id TEXT NOT NULL PRIMARY KEY,
+  snapshot_sequence INTEGER NOT NULL,
+  schema_version INTEGER NOT NULL,
+  head TEXT NOT NULL,
+  saved_at INTEGER NOT NULL
+);
+
+CREATE TABLE project (
+  env_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (env_id, project_id)
+) WITHOUT ROWID;
+
+-- One inbox row. The list is drawn from the narrow columns and `line`, which is the inbox's own short form of the row.
+CREATE TABLE thread_shell (
+  env_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  location INTEGER NOT NULL,
+  project_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  bucket INTEGER NOT NULL,
+  sort_key INTEGER NOT NULL,
+  updated_at TEXT NOT NULL,
+  status TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  unread INTEGER NOT NULL,
+  pinned_at TEXT,
+  parent_thread_id TEXT,
+  line TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (env_id, thread_id)
+) WITHOUT ROWID;
+
+CREATE INDEX thread_shell_inbox ON thread_shell (location, bucket, sort_key DESC);
+
+-- The bounded window of a thread, deflated. The payload is last, so that the other columns are read without it.
+CREATE TABLE thread_snapshot (
+  env_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  sequence INTEGER NOT NULL,
+  codec_version INTEGER NOT NULL,
+  bytes INTEGER NOT NULL,
+  saved_at INTEGER NOT NULL,
+  last_opened_at INTEGER NOT NULL,
+  payload BLOB NOT NULL,
+  PRIMARY KEY (env_id, thread_id)
+);
+
+-- The last rows of a thread as they were drawn, for the first frame. `payload` is the thread screen's own form.
+CREATE TABLE thread_tail (
+  env_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  sequence INTEGER NOT NULL,
+  render_version INTEGER NOT NULL,
+  scroll_anchor TEXT,
+  payload BLOB NOT NULL,
+  PRIMARY KEY (env_id, thread_id)
+);
+
+-- launch_state.
+CREATE TABLE kv (
+  key TEXT NOT NULL PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- One statement, so it sees one state of the file: the head (0), the projects (1) and the threads (2) belong together.
+shell:
+SELECT 0 AS kind, head AS text FROM shell_cursor WHERE env_id = :env AND schema_version = :version
+UNION ALL SELECT 1, payload FROM project WHERE env_id = :env
+UNION ALL SELECT 2, payload FROM thread_shell WHERE env_id = :env;
+
+putCursor:
+INSERT OR REPLACE INTO shell_cursor VALUES ?;
+
+deleteCursor:
+DELETE FROM shell_cursor WHERE env_id = ?;
+
+putProject:
+INSERT OR REPLACE INTO project VALUES ?;
+
+deleteProject:
+DELETE FROM project WHERE env_id = ? AND project_id = ?;
+
+deleteProjects:
+DELETE FROM project WHERE env_id = ?;
+
+putThread:
+INSERT OR REPLACE INTO thread_shell VALUES ?;
+
+updateInboxLine:
+UPDATE thread_shell SET line = :line WHERE env_id = :env AND thread_id = :thread AND line <> :line;
+
+deleteThread:
+DELETE FROM thread_shell WHERE env_id = ? AND thread_id = ?;
+
+deleteThreads:
+DELETE FROM thread_shell WHERE env_id = ?;
+
+inbox:
+SELECT env_id, thread_id, project_id, title, bucket, sort_key, updated_at, status, provider, unread, pinned_at, parent_thread_id, line
+FROM thread_shell WHERE location = 0 ORDER BY bucket, sort_key DESC LIMIT ?;
+
+selectSnapshot:
+SELECT codec_version, payload FROM thread_snapshot WHERE env_id = ? AND thread_id = ?;
+
+putSnapshot:
+INSERT OR REPLACE INTO thread_snapshot VALUES ?;
+
+touchSnapshot:
+UPDATE thread_snapshot SET last_opened_at = ? WHERE env_id = ? AND thread_id = ?;
+
+deleteSnapshot:
+DELETE FROM thread_snapshot WHERE env_id = ? AND thread_id = ?;
+
+deleteSnapshots:
+DELETE FROM thread_snapshot WHERE env_id = ?;
+
+snapshotSizes:
+SELECT env_id, thread_id, bytes FROM thread_snapshot ORDER BY last_opened_at DESC;
+
+selectTail:
+SELECT sequence, scroll_anchor, payload FROM thread_tail WHERE env_id = ? AND thread_id = ? AND render_version = ?;
+
+putTail:
+INSERT OR REPLACE INTO thread_tail VALUES ?;
+
+deleteTail:
+DELETE FROM thread_tail WHERE env_id = ? AND thread_id = ?;
+
+deleteTails:
+DELETE FROM thread_tail WHERE env_id = ?;
+
+selectValue:
+SELECT value FROM kv WHERE key = ?;
+
+putValue:
+INSERT OR REPLACE INTO kv VALUES (?, ?);
+
+deleteValue:
+DELETE FROM kv WHERE key = ?;

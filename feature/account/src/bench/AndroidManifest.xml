@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Bench builds only, started by adb. Synthetic content. -->
+    <application>
+        <activity
+            android:name="dev.terncode.feature.account.lab.AccountLabActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:theme="@style/Tern.Gallery"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|navigation" />
+    </application>
+</manifest>

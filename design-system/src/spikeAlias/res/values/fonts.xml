@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bench build of :app only. The S4 spike (app/src/bench) names the fonts dev.terncode.R.font.*; they now live in :design. -->
+<resources>
+    <item name="geist" type="font">@font/tern_geist</item>
+    <item name="iosevka_regular" type="font">@font/tern_mono</item>
+    <item name="iosevka_semibold" type="font">@font/tern_mono_semibold</item>
+</resources>

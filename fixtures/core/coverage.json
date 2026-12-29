@@ -1,0 +1,622 @@
+{
+ "t3Ref": "2fe9f93296e63a7f20f6e2f44afa804960594d65",
+ "schema": {
+  "events": [
+   "thread.created",
+   "thread.archived",
+   "thread.unarchived",
+   "thread.deleted",
+   "thread.settled",
+   "thread.unsettled",
+   "thread.snoozed",
+   "thread.unsnoozed",
+   "thread.pinned",
+   "thread.auto-settle-set",
+   "thread.unpinned",
+   "thread.pin-reordered",
+   "thread.active-reordered",
+   "thread.tags-updated",
+   "thread.tool-overrides-updated",
+   "thread.visited",
+   "thread.marked-unread",
+   "thread.metadata-updated",
+   "thread.pull-request-synced",
+   "thread.issue-synced",
+   "thread.runtime-mode-updated",
+   "thread.interaction-mode-updated",
+   "thread.model-selection-updated",
+   "thread.provider-switched",
+   "thread.guest-share-updated",
+   "thread.pull-request-link-updated",
+   "thread.visit-recorded",
+   "run.created",
+   "run.updated",
+   "run.background-work-cancelled",
+   "run.output-submitted",
+   "run-attempt.created",
+   "run-attempt.updated",
+   "node.updated",
+   "subagent.updated",
+   "provider-session.attached",
+   "provider-session.updated",
+   "provider-session.detached",
+   "provider-thread.updated",
+   "provider-turn.updated",
+   "runtime-request.updated",
+   "message.updated",
+   "turn-item.updated",
+   "plan.updated",
+   "checkpoint-scope.created",
+   "checkpoint.captured",
+   "checkpoint.rollback-requested",
+   "context-handoff.updated",
+   "context-transfer.created",
+   "context-transfer.updated"
+  ],
+  "items": [
+   "notification",
+   "user_message",
+   "assistant_message",
+   "reasoning",
+   "proposed_plan",
+   "todo_list",
+   "user_input_request",
+   "file_change",
+   "command_execution",
+   "file_search",
+   "web_search",
+   "approval_request",
+   "checkpoint",
+   "run_interrupt_request",
+   "run_interrupt_result",
+   "system_notice",
+   "error",
+   "compaction",
+   "handoff",
+   "fork",
+   "thread_created",
+   "secret_request",
+   "link_request",
+   "feedback_request",
+   "handoff_request",
+   "subagent",
+   "dynamic_tool"
+  ],
+  "notCovered": [
+   "thread.pull-request-link-updated"
+  ],
+  "shell": [
+   "synchronized",
+   "snapshot-required",
+   "snapshot",
+   "project.updated",
+   "project.removed",
+   "thread.updated",
+   "thread.removed"
+  ]
+ },
+ "events": {
+  "thread.metadata-updated": 72,
+  "run.updated": 195,
+  "run-attempt.updated": 161,
+  "node.updated": 124,
+  "subagent.updated": 138,
+  "provider-session.updated": 36,
+  "provider-thread.updated": 112,
+  "provider-turn.updated": 52,
+  "runtime-request.updated": 25,
+  "message.updated": 235,
+  "checkpoint-scope.created": 37,
+  "checkpoint.captured": 50,
+  "context-transfer.updated": 19,
+  "turn-item.updated": 476,
+  "thread.deleted": 4,
+  "thread.created": 10,
+  "thread.archived": 17,
+  "thread.unarchived": 15,
+  "thread.settled": 10,
+  "thread.unsettled": 12,
+  "thread.snoozed": 18,
+  "thread.unsnoozed": 11,
+  "thread.pinned": 18,
+  "thread.auto-settle-set": 14,
+  "thread.unpinned": 13,
+  "thread.pin-reordered": 10,
+  "thread.active-reordered": 16,
+  "thread.tags-updated": 8,
+  "thread.tool-overrides-updated": 14,
+  "thread.visited": 12,
+  "thread.marked-unread": 11,
+  "thread.pull-request-synced": 11,
+  "thread.issue-synced": 12,
+  "thread.runtime-mode-updated": 14,
+  "thread.interaction-mode-updated": 11,
+  "thread.model-selection-updated": 13,
+  "thread.provider-switched": 13,
+  "thread.guest-share-updated": 12,
+  "thread.visit-recorded": 15,
+  "run.created": 41,
+  "run.background-work-cancelled": 16,
+  "run.output-submitted": 15,
+  "run-attempt.created": 28,
+  "provider-session.attached": 31,
+  "provider-session.detached": 22,
+  "plan.updated": 13,
+  "checkpoint.rollback-requested": 11,
+  "context-handoff.updated": 9,
+  "context-transfer.created": 20
+ },
+ "items": {
+  "notification": 11,
+  "user_message": 39,
+  "assistant_message": 138,
+  "reasoning": 9,
+  "proposed_plan": 7,
+  "todo_list": 8,
+  "user_input_request": 8,
+  "file_change": 22,
+  "command_execution": 46,
+  "file_search": 10,
+  "web_search": 6,
+  "approval_request": 10,
+  "checkpoint": 30,
+  "run_interrupt_request": 10,
+  "run_interrupt_result": 13,
+  "system_notice": 10,
+  "error": 9,
+  "compaction": 8,
+  "handoff": 9,
+  "fork": 12,
+  "thread_created": 8,
+  "secret_request": 5,
+  "link_request": 11,
+  "feedback_request": 6,
+  "handoff_request": 7,
+  "subagent": 9,
+  "dynamic_tool": 13
+ },
+ "itemsInSnapshots": {
+  "notification": 14,
+  "user_message": 156,
+  "assistant_message": 269,
+  "reasoning": 22,
+  "proposed_plan": 6,
+  "todo_list": 4,
+  "user_input_request": 11,
+  "file_change": 23,
+  "command_execution": 177,
+  "file_search": 10,
+  "web_search": 7,
+  "approval_request": 11,
+  "checkpoint": 53,
+  "run_interrupt_request": 8,
+  "run_interrupt_result": 9,
+  "system_notice": 7,
+  "error": 8,
+  "compaction": 12,
+  "handoff": 10,
+  "fork": 17,
+  "thread_created": 9,
+  "secret_request": 13,
+  "link_request": 10,
+  "feedback_request": 8,
+  "handoff_request": 11,
+  "dynamic_tool": 27,
+  "subagent": 17,
+  "telepathy": 2
+ },
+ "itemsInPages": {
+  "user_message": 25,
+  "command_execution": 46,
+  "assistant_message": 21,
+  "user_input_request": 2,
+  "telepathy": 1
+ },
+ "shellAndMarkers": {
+  "synchronized": 111,
+  "snapshot": 25,
+  "thread.updated": 411,
+  "project.updated": 85,
+  "snapshot (enrichment)": 59,
+  "project.removed": 26,
+  "thread.removed": 83,
+  "snapshot-required": 1
+ },
+ "unknownEvents": 7,
+ "unknownItems": 2,
+ "viewFieldsWithoutValue": [],
+ "sessions": {
+  "thread/every-event": {
+   "values": 51,
+   "checks": 51
+  },
+  "thread/every-item-event": {
+   "values": 56,
+   "checks": 56
+  },
+  "thread/every-item-snapshot": {
+   "values": 2,
+   "checks": 2
+  },
+  "thread/subagents": {
+   "values": 12,
+   "checks": 12
+  },
+  "thread/deduped-events": {
+   "values": 11,
+   "checks": 11
+  },
+  "thread/snapshot-flags": {
+   "values": 10,
+   "checks": 10
+  },
+  "thread/compact-ids": {
+   "values": 3,
+   "checks": 3
+  },
+  "thread/queued-runs": {
+   "values": 17,
+   "checks": 17
+  },
+  "thread/rollback": {
+   "values": 9,
+   "checks": 9
+  },
+  "thread/interrupts": {
+   "values": 9,
+   "checks": 9
+  },
+  "thread/keeps-fields": {
+   "values": 16,
+   "checks": 16
+  },
+  "thread/ordering": {
+   "values": 9,
+   "checks": 9
+  },
+  "thread/inherited": {
+   "values": 6,
+   "checks": 6
+  },
+  "thread/requests": {
+   "values": 11,
+   "checks": 11
+  },
+  "thread/streaming": {
+   "values": 182,
+   "checks": 5
+  },
+  "thread/text": {
+   "values": 13,
+   "checks": 13
+  },
+  "thread/cold-open": {
+   "values": 8,
+   "checks": 10
+  },
+  "thread/resume-replay": {
+   "values": 9,
+   "checks": 10
+  },
+  "thread/resume-nothing-new": {
+   "values": 3,
+   "checks": 3
+  },
+  "thread/resume-snapshot": {
+   "values": 5,
+   "checks": 5
+  },
+  "thread/resume-abandoned": {
+   "values": 9,
+   "checks": 13
+  },
+  "thread/cold-abandoned": {
+   "values": 3,
+   "checks": 5
+  },
+  "thread/sequences": {
+   "values": 11,
+   "checks": 11
+  },
+  "thread/other-thread": {
+   "values": 4,
+   "checks": 4
+  },
+  "thread/live-snapshot": {
+   "values": 9,
+   "checks": 5
+  },
+  "thread/events-first": {
+   "values": 5,
+   "checks": 6
+  },
+  "thread/deleted": {
+   "values": 6,
+   "checks": 8
+  },
+  "thread/deleted-in-replay": {
+   "values": 6,
+   "checks": 6
+  },
+  "thread/unknown": {
+   "values": 9,
+   "checks": 9
+  },
+  "thread/unknown-in-snapshot": {
+   "values": 4,
+   "checks": 4
+  },
+  "thread/window": {
+   "values": 15,
+   "checks": 15
+  },
+  "thread/window-full": {
+   "values": 4,
+   "checks": 4
+  },
+  "thread/history": {
+   "values": 6,
+   "checks": 10
+  },
+  "thread/history-hidden": {
+   "values": 4,
+   "checks": 6
+  },
+  "thread/history-subagents": {
+   "values": 2,
+   "checks": 3
+  },
+  "thread/history-unknown": {
+   "values": 3,
+   "checks": 4
+  },
+  "thread/history-inherited": {
+   "values": 2,
+   "checks": 3
+  },
+  "thread/work-pages": {
+   "values": 3,
+   "checks": 6
+  },
+  "thread/populated": {
+   "values": 3,
+   "checks": 3
+  },
+  "thread/all-fields": {
+   "values": 47,
+   "checks": 47
+  },
+  "thread/random-01": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-02": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-03": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-04": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-05": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-06": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-07": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-08": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-09": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-10": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-11": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-12": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-13": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-14": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-15": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-16": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-17": {
+   "values": 63,
+   "checks": 9
+  },
+  "thread/random-18": {
+   "values": 63,
+   "checks": 9
+  },
+  "shell/enrichment": {
+   "values": 8,
+   "checks": 9
+  },
+  "shell/identity-kept": {
+   "values": 9,
+   "checks": 10
+  },
+  "shell/rows": {
+   "values": 11,
+   "checks": 12
+  },
+  "shell/sequences": {
+   "values": 8,
+   "checks": 9
+  },
+  "shell/before-snapshot": {
+   "values": 5,
+   "checks": 7
+  },
+  "shell/reset": {
+   "values": 6,
+   "checks": 7
+  },
+  "shell/resume": {
+   "values": 8,
+   "checks": 11
+  },
+  "shell/many": {
+   "values": 122,
+   "checks": 4
+  },
+  "shell/unknown-keys": {
+   "values": 3,
+   "checks": 4
+  },
+  "shell/snapshot-required": {
+   "values": 5,
+   "checks": 6
+  },
+  "shell/all-fields": {
+   "values": 5,
+   "checks": 6
+  },
+  "shell/random-01": {
+   "values": 83,
+   "checks": 16
+  },
+  "shell/random-02": {
+   "values": 83,
+   "checks": 18
+  },
+  "shell/random-03": {
+   "values": 83,
+   "checks": 18
+  },
+  "shell/random-04": {
+   "values": 83,
+   "checks": 17
+  },
+  "shell/random-05": {
+   "values": 83,
+   "checks": 15
+  },
+  "shell/random-06": {
+   "values": 83,
+   "checks": 16
+  },
+  "recorded/sessions-approval-0": {
+   "values": 46,
+   "checks": 2
+  },
+  "recorded/sessions-delete-0": {
+   "values": 33,
+   "checks": 2
+  },
+  "recorded/sessions-failed-0": {
+   "values": 25,
+   "checks": 2
+  },
+  "recorded/sessions-fork-0": {
+   "values": 31,
+   "checks": 2
+  },
+  "recorded/sessions-fork-1": {
+   "values": 2,
+   "checks": 2
+  },
+  "recorded/sessions-interrupt-0": {
+   "values": 33,
+   "checks": 2
+  },
+  "recorded/sessions-paging-0": {
+   "values": 2,
+   "checks": 3
+  },
+  "recorded/sessions-question-0": {
+   "values": 37,
+   "checks": 2
+  },
+  "recorded/sessions-queue-steer-0": {
+   "values": 77,
+   "checks": 3
+  },
+  "recorded/sessions-reopen-0": {
+   "values": 2,
+   "checks": 2
+  },
+  "recorded/sessions-resume-large-0": {
+   "values": 33,
+   "checks": 4
+  },
+  "recorded/sessions-resume-small-0": {
+   "values": 64,
+   "checks": 4
+  },
+  "recorded/sessions-rollback-0": {
+   "values": 97,
+   "checks": 3
+  },
+  "recorded/sessions-shell-0": {
+   "values": 14,
+   "checks": 2
+  },
+  "recorded/sessions-shell-1": {
+   "values": 40,
+   "checks": 2
+  },
+  "recorded/sessions-short-0": {
+   "values": 7,
+   "checks": 2
+  },
+  "recorded/sessions-short-1": {
+   "values": 31,
+   "checks": 2
+  },
+  "recorded/sessions-stream-tools-0": {
+   "values": 76,
+   "checks": 3
+  },
+  "recorded/frames-acks-0": {
+   "values": 2,
+   "checks": 2
+  },
+  "recorded/frames-duplicate-0": {
+   "values": 3,
+   "checks": 2
+  },
+  "recorded/frames-duplicate-1": {
+   "values": 57,
+   "checks": 3
+  },
+  "recorded/frames-exits-0": {
+   "values": 2,
+   "checks": 2
+  },
+  "recorded/frames-noack-0": {
+   "values": 36,
+   "checks": 2
+  }
+ }
+}

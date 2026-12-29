@@ -1,0 +1,8 @@
+{"t":1213,"note":"shell, both omitted","snapshotBytes":179250,"snapshots":2,"kinds":"[snapshot, synchronized]","shape":{"threads":95,"archivedThreads":0,"projects":2,"keys":"[kind, snapshot]"}}
+{"t":2425,"note":"shell, idle subagents kept","snapshotBytes":179406,"snapshots":2,"kinds":"[snapshot, synchronized]","shape":{"threads":95,"archivedThreads":0,"projects":2,"keys":"[kind, snapshot]"}}
+{"t":3646,"note":"shell, older settled kept","snapshotBytes":236450,"snapshots":2,"kinds":"[snapshot, synchronized]","shape":{"threads":130,"archivedThreads":0,"projects":2,"keys":"[kind, snapshot]"}}
+{"t":4857,"note":"shell, resume from 0","snapshotBytes":179406,"snapshots":2,"kinds":"[snapshot, synchronized]","shape":{"threads":95,"archivedThreads":0,"projects":2,"keys":"[kind, snapshot]"}}
+{"t":6070,"note":"shell, resume from 0 with httpSnapshotFallback","snapshotBytes":0,"snapshots":0,"kinds":"[snapshot-required]","shape":null}
+{"t":7287,"note":"shell, resume from the far future","snapshotBytes":0,"snapshots":0,"kinds":"[snapshot-required]","shape":null}
+{"t":7307,"note":"http shell","gzip":true,"bytes":235261,"encoding":"gzip","wireBytes":12309}
+{"t":7337,"note":"http shell","gzip":false,"bytes":235261,"encoding":null,"wireBytes":235261}

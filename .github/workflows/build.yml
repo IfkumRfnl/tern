@@ -1,0 +1,40 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  gradle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: test-app
+            tasks: :app:test
+          - part: test-rest
+            tasks: test -x :app:test -x :core:markdown:test
+            # Its highlighter has time limits, and a small machine keeps them only with nothing beside it.
+            after: :core:markdown:test
+          - part: lint
+            tasks: lintRelease
+          - part: apk
+            tasks: :app:assembleRelease
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew ${{ matrix.tasks }} --continue --no-configuration-cache --console=plain
+      - if: matrix.after && !cancelled()
+        run: ./gradlew ${{ matrix.after }} --no-configuration-cache --console=plain

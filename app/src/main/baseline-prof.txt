@@ -1,0 +1,10 @@
+# What runs from the start to the first live inbox, compiled at install until M5 generates a profile on the phone. The rules
+# of the inbox and of the libraries under it are in :feature:inbox.
+HSPLdev/terncode/live/**->**(**)**
+HSPLdev/terncode/shell/**->**(**)**
+HSPLdev/terncode/store/**->**(**)**
+HSPLdev/terncode/sync/**->**(**)**
+HSPLdev/terncode/net/**->**(**)**
+HSPLdev/terncode/connect/**->**(**)**
+HSPLdev/terncode/protocol/**->**(**)**
+HSPLapp/cash/sqldelight/**->**(**)**

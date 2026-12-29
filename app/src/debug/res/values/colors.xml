@@ -1,0 +1,2 @@
+<!-- The debug build's icon: the same tern on orange, so it is never taken for the daily app. -->
+<resources><color name="icon_bg">#E8590C</color></resources>

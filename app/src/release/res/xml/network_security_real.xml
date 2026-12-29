@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Of the release build, and used only when `realMachines` is set in app/build.gradle.kts (T-0502). Clear text is let through
+     here because this file cannot name address ranges; where tokens may travel without TLS is decided in code, for every
+     request and for what a name resolves to (PlainHttp in :data:net), and where the app may connect at all in HostPolicy.
+     Not for localhost any more (it was forbidden here): the browser shows the machine's localhost through a tunnel.
+     Certificates: the system's only, not those the user installed. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">t3.codes</domain>
+        <domain includeSubdomains="true">clerk.com</domain>
+    </domain-config>
+</network-security-config>
