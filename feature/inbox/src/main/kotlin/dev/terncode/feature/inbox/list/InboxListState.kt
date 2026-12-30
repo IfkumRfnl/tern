@@ -1,6 +1,5 @@
 package dev.terncode.feature.inbox.list
 
-import android.util.Log
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -47,21 +46,6 @@ class InboxListState(
     /** Counts up when a row with buttons moved or changed: the buttons wait again. */
     internal var guardRound by mutableIntStateOf(0)
         private set
-
-    /** Counts up when the list has gone deaf: it is made anew, at the same place. */
-    internal var remade by mutableIntStateOf(0)
-        private set
-
-    /**
-     * A finger went [dy] up or down the list and lifted; [index] and [offset] are where the list stood before. A list that
-     * could have moved and did not takes no more drags, and never would again (2026-12-29, after a notice above it was hidden).
-     */
-    internal fun dragged(dy: Float, index: Int, offset: Int) {
-        val could = if (dy > 0f) scroll.canScrollBackward else scroll.canScrollForward
-        if (!could || scroll.isScrollInProgress || scroll.firstVisibleItemIndex != index || scroll.firstVisibleItemScrollOffset != offset) return
-        Log.w("tern", "list: took no drag, made anew")
-        remade++
-    }
 
     fun offer(next: InboxState) {
         state = next

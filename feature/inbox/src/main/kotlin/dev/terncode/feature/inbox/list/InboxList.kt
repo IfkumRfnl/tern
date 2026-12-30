@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,7 +49,6 @@ import dev.terncode.feature.inbox.row.ThreadRowBody
 import dev.terncode.feature.inbox.row.swipe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /** What the parts of the list that are not rows report. */
 internal interface ListHandler {
@@ -75,11 +73,9 @@ internal fun InboxList(state: InboxListState, ctx: RowContext, handler: ListHand
     // A scroll closes the row that stands open (T3 HomeScreen `handleScrollBeginDrag`).
     LaunchedEffect(state.scroll, ctx.open) { snapshotFlow { state.scroll.isScrollInProgress }.collect { if (it) ctx.open.close() } }
     val padding = remember(extra) { PaddingValues(bottom = 12.dp + extra) }
-    key(state.remade) {
-        LazyColumn(modifier.watchFingers(state, scope), state.scroll, padding) {
-            items(entries.size, key = { entries[it].key }, contentType = { kindOf(entries[it]) }) { i ->
-                Entry(entries[i], state, ctx, handler)
-            }
+    LazyColumn(modifier.watchFingers(state, scope), state.scroll, padding) {
+        items(entries.size, key = { entries[it].key }, contentType = { kindOf(entries[it]) }) { i ->
+            Entry(entries[i], state, ctx, handler)
         }
     }
 }
@@ -224,9 +220,6 @@ private fun Modifier.cardSlice(theme: Theme, slice: Slice): Modifier = drawBehin
     }
 }
 
-/** Far enough up or down, and straight enough, that the list must have moved with the finger. */
-private val Drag = 96.dp
-
 /** Only watches. What a finger pressed is told before the list takes over what waited. */
 private fun Modifier.watchFingers(state: InboxListState, scope: CoroutineScope): Modifier = pointerInput(state) {
     fun lift() {
@@ -238,26 +231,8 @@ private fun Modifier.watchFingers(state: InboxListState, scope: CoroutineScope):
     }
     try {
         awaitPointerEventScope {
-            var from: Offset? = null
-            var to = Offset.Zero
-            var index = 0
-            var offset = 0
             while (true) {
-                val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.pressed }
-                if (pressed != null) {
-                    state.touched(true)
-                    if (from == null) {
-                        from = pressed.position
-                        index = state.scroll.firstVisibleItemIndex
-                        offset = state.scroll.firstVisibleItemScrollOffset
-                    }
-                    to = pressed.position
-                } else {
-                    val way = to - (from ?: to)
-                    from = null
-                    if (abs(way.y) > Drag.toPx() && abs(way.y) > 2 * abs(way.x)) state.dragged(way.y, index, offset)
-                    lift()
-                }
+                if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) state.touched(true) else lift()
             }
         }
     } finally {
