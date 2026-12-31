@@ -224,6 +224,36 @@ class T3ConnectTest {
     }
 
     @Test
+    fun `signed in again after T3 ended the sign-in, its machines are there again, and one that is switched off stays off`() {
+        val old = Run().run {
+            signIn()
+            source
+        }
+        // This one has an address of its own too.
+        put(second.id, KnownRoute("http://192.168.1.5:3773/"), KnownRoute("${second.origin}/", old))
+        clerk.sessions.keys.toList().forEach { clerk.sessions[it] = "removed" }
+        val run = Run()
+        assertTrue(run.now { opened() } is AccountState.SignedOut)
+        assertEquals(listOf(old to "${machine.origin}/"), routes(machine.id), "kept, with what is on the phone of it")
+        changed.clear()
+        val at = run.signIn()
+        assertEquals(listOf(true, true), at.machines.map { it.added })
+        assertEquals(setOf(machine.id, second.id), changed.map { it.id }.toSet(), "whoever connects to them is told")
+        assertEquals(listOf(run.source to "${machine.origin}/"), routes(machine.id))
+        assertEquals(setOf(KnownRoute.DIRECT to "http://192.168.1.5:3773/", run.source to "${second.origin}/"), routes(second.id).toSet())
+        assertNotNull(run.token())
+        // A phone that an earlier version left with the old route: the next start puts it right.
+        store.putEnvironment(MachineSwitch.switched(record(second.id), on = false, now = 1)!!)
+        for (id in listOf(machine.id, second.id)) store.changeEnvironment(id) { r, _ -> r!!.copy(routesJson = Routes.encode(listOf(KnownRoute("https://old.example.test/", old)))) }
+        val next = Run()
+        next.connect.listAll()
+        assertNotNull(next.token())
+        assertEquals(listOf(next.source to "${second.origin}/"), routes(second.id))
+        assertTrue(record(machine.id).isEnabled)
+        assertFalse(record(second.id).isEnabled, "the user switched it off")
+    }
+
+    @Test
     fun `a rotation does not end a sign-in, start again does, and a second tap does nothing`() {
         val run = Run()
         run.now { opened() }

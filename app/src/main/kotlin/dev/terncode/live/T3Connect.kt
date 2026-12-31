@@ -122,7 +122,7 @@ internal class T3Connect(private val ports: ConnectPorts) : ConnectAccess {
     private fun adopt(account: T3Account, listed: List<RelayMachine>, generation: Int) {
         synchronized(adopting) {
             if (generation != signOuts.get() || account.isSignedOut) return
-            for (m in adopted(listed, ports.user().environments(), ports.marks.removed())) add(account, m, byHand = false)
+            for (m in adopted(listed, ports.user().environments(), ports.marks.removed(), signedInSources())) add(account, m, byHand = false)
         }
     }
 
@@ -143,17 +143,19 @@ internal class T3Connect(private val ports: ConnectPorts) : ConnectAccess {
     fun has(account: T3Account, environmentId: String): Boolean =
         ports.user().environments().any { it.id == environmentId && it.isEnabled && routes(it).any { r -> r.source == source(account) } }
 
-    /** [byHand]: the user asked for it, so a machine they took off once is theirs again. */
+    private fun signedInSources(): Set<String> = signedIn().mapTo(HashSet(), ::source)
+
+    /** [byHand]: the user asked for it, so a machine they took off once is theirs again, and one they switched off is on. */
     fun add(account: T3Account, machine: RelayMachine, byHand: Boolean = true) {
         if (byHand) ports.marks.added(machine.id)
-        val live = signedIn().map(::source)
+        val live = signedInSources()
         val mine = source(account)
         change(machine.id) { known, count ->
             // Those of accounts that are gone have no use any more.
-            val others = known?.let(::routes).orEmpty().filter { it.source != mine && (it.source == KnownRoute.DIRECT || it.source in live) }
+            val others = known?.let(::routes).orEmpty().filter { it.source != mine && !isOver(it, live) }
             val routes = Routes.encode(others + KnownRoute(machine.httpBase.toString(), mine))
             val now = System.currentTimeMillis()
-            known?.copy(routesJson = routes, isEnabled = true, updatedAt = now) ?: EnvironmentRecord(machine.id, PairingDesk.shown(machine.label), routes, count.toLong(), true, updatedAt = now)
+            known?.copy(routesJson = routes, isEnabled = byHand || !MachineSwitch.isOff(known), updatedAt = now) ?: EnvironmentRecord(machine.id, PairingDesk.shown(machine.label), routes, count.toLong(), true, updatedAt = now)
         }
     }
 
@@ -206,11 +208,15 @@ internal class T3Connect(private val ports: ConnectPorts) : ConnectAccess {
         /**
          * T3 `adoptDiscoveredEnvironments` (6ae7dc614): what the account lists is put on the phone, unless the phone has it
          * over some way already (it gets no T3 Connect route then) or the user took it off here. A record with no way
-         * left is what a sign-out left of it: that one takes the account's route again.
+         * left is what a sign-out left of it, and one with the route of a sign-in that T3 ended waits for the next one
+         * ([live]: the sources of those there are): both take the account's route again.
          */
-        fun adopted(listed: List<RelayMachine>, records: List<EnvironmentRecord>, removed: Set<String>): List<RelayMachine> {
-            val saved = records.filter { Routes.decode(it.routesJson).isNotEmpty() }.mapTo(HashSet()) { it.id }
+        fun adopted(listed: List<RelayMachine>, records: List<EnvironmentRecord>, removed: Set<String>, live: Set<String>): List<RelayMachine> {
+            val saved = records.filter { r -> Routes.decode(r.routesJson).let { ways -> ways.isNotEmpty() && ways.none { isOver(it, live) } } }.mapTo(HashSet()) { it.id }
             return listed.filter { it.id !in saved && it.id !in removed }.distinctBy { it.id }
         }
+
+        /** Every sign-in has its own id: the route of one that is over leads nowhere any more. */
+        private fun isOver(route: KnownRoute, live: Set<String>) = route.source != KnownRoute.DIRECT && route.source !in live
     }
 }
