@@ -156,6 +156,8 @@ data class MentionHits(
     /** For a `#` word: the word asked for, and the project's pull requests that match it. */
     val pullsFor: String? = null,
     val pulls: List<Suggestion.Pull> = emptyList(),
+    /** Why there may be more of them than were found. */
+    val trouble: String? = null,
     /** Other machines and this machine's projects that the word names, as T3's `@` offers them. */
     val machines: List<Suggestion.Machine> = emptyList(),
     val projects: List<Suggestion.Project> = emptyList(),

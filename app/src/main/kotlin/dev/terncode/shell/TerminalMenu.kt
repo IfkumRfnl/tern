@@ -36,6 +36,7 @@ private sealed interface Pick {
     class Script(val script: ScriptRun) : Pick
     class Open(val id: String) : Pick
     data object New : Pick
+    data object Again : Pick
     data object None : Pick
 }
 
@@ -58,6 +59,7 @@ internal fun terminalMenu(app: AppModel, place: Place, worktree: String, project
             if (scripts.isEmpty()) add(Choice(Pick.None, "No project scripts", "This project has no saved scripts yet", Icons.Bolt))
             for (s in scripts) add(Choice(Pick.Script(s), s.name.ifEmpty { "Run script" }, s.command, s.shape))
             for (t in live) add(Choice(Pick.Open(t.id), t.label, t.line, Icons.Terminal))
+            if (!known) add(Choice(Pick.Again, "Look for open terminals again", (listed as? Told.Refused)?.words ?: "${backend.calls(place.environmentId).name} did not say yet which are open", Icons.Refresh))
             add(Choice(Pick.New, "Open new terminal", "Start another shell for this thread", Icons.Plus))
         }
         val ids = sessions.map { it.id }
@@ -65,6 +67,7 @@ internal fun terminalMenu(app: AppModel, place: Place, worktree: String, project
         overlays.choose("Terminal", all, find = false) { p ->
             val id = when (p) {
                 Pick.None -> return@choose
+                Pick.Again -> return@choose terminalMenu(app, place, worktree, projectId)
                 is Pick.Open -> p.id
                 Pick.New -> nextTerminalId(ids, suffix)
                 is Pick.Script -> scriptTerminalId(ids, live.isNotEmpty(), suffix).also { id ->

@@ -29,7 +29,6 @@ import dev.terncode.sync.SyncProblems
 import dev.terncode.sync.SyncStore
 import dev.terncode.sync.SyncThread
 import dev.terncode.sync.SyncTransport
-import dev.terncode.sync.ThreadDiff
 import dev.terncode.sync.outbox.NewCommand
 import dev.terncode.sync.outbox.OutboxCommand
 import dev.terncode.sync.outbox.OutboxItem
@@ -292,8 +291,6 @@ internal class Machine(record: EnvironmentRecord, private val lane: Executor, pr
     fun sendAgain(commandId: String) = session.sync.sendAgain(commandId)
 
     fun olderSettled(before: OlderCursor, limit: Int, done: (List<ShellThread>?) -> Unit) = wires.transport.olderSettled(before, limit, done)
-
-    fun threadDiff(threadId: String, toTurn: Int, done: (ThreadDiff?) -> Unit) = wires.transport.threadDiff(threadId, toTurn, done)
 
     fun turnItem(threadId: String, itemId: String, done: (TurnItem?) -> Unit) = wires.transport.turnItem(threadId, itemId, done)
 

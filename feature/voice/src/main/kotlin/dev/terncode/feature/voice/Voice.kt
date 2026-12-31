@@ -291,7 +291,7 @@ class Voice(
                 val small = if (m4a && !isAgain && pcm.length() > WORTH) SpeechFiles.m4a(pcm, smaller) else null
                 SpeechFiles.body(small ?: pcm, if (small != null) SoundKind.M4a else if (can.flag("voicePcm16")) SoundKind.Pcm16 else SoundKind.Float32, language(), body)
             }
-            m.upload(path, body, "application/octet-stream", millis = LONG)
+            m.upload(path, body, "application/octet-stream", millis = if (to is Route.Machine) INFERENCE else LONG)
         } finally {
             smaller.delete()
             body.delete()
@@ -455,6 +455,9 @@ class Voice(
         /** Older ones are not offered any more. */
         const val CUT_MS = 24 * 60 * 60_000L
         const val LONG = 130_000L
+
+        /** T3's for a model that runs on the machine (voice-input/environment.ts). */
+        const val INFERENCE = 1_800_000L
 
         /** Ten seconds of sound. */
         const val WORTH = 320_000L

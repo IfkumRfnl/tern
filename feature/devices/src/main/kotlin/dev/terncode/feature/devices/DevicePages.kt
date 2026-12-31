@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -129,6 +130,8 @@ fun DevicePage(theme: Theme, stream: DeviceStream, overlays: Overlays, front: Bo
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            // As T3 says it. Buttons that do nothing are not shown.
+            if (stream.isLive && !stream.hasInput) return@Row Box(Modifier.fillMaxWidth().height(48.dp), Alignment.Center) { Text("Controls are reconnecting…", Type.labelL, theme.text.secondary) }
             val color = if (stream.hasInput) theme.text.primary else theme.text.tertiary
             if (!d.ios) IconButton(theme, Icons.Back, "Back on the device", size = 22.dp, color = color) { stream.back() }
             IconButton(theme, Icons.Dot, "Home on the device", size = 22.dp, color = color) { stream.home() }

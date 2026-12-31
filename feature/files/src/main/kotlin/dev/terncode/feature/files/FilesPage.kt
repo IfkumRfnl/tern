@@ -60,11 +60,11 @@ fun FilesPage(theme: Theme, model: FilesModel, title: String, onOpen: (String, I
         val lines = model.lines
         when {
             query.text.isNotBlank() && lines != null -> {
-                if (lines.isEmpty() && !model.busy) item("none") { PageWords(theme, "Nothing found.") }
+                if (lines.isEmpty() && !model.busy && !model.isUnread) item("none") { PageWords(theme, "Nothing found.") }
                 items(lines) { f -> FoundRow(theme, f) { onOpen(f.path, f.line) } }
             }
             query.text.isNotBlank() && names != null -> {
-                if (names.isEmpty() && !model.busy) item("none") { PageWords(theme, "Nothing by that name.") }
+                if (names.isEmpty() && !model.busy && !model.isUnread) item("none") { PageWords(theme, "Nothing by that name.") }
                 items(names, { it.path }) { e ->
                     EntryRow(theme, e, 0, isOpen = false, whole = true) {
                         if (!e.folder) return@EntryRow onOpen(e.path, 0)

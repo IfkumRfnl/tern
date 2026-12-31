@@ -9,6 +9,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.runtime.Stable
@@ -27,14 +28,22 @@ internal sealed interface PlayedVideo {
     class Coming(val stream: VideoStream) : PlayedVideo
 }
 
-/** The platform's player of one video, drawn into a [TextureView] (it scrolls with the list). Main thread only. */
+/** The platform's player of one video, drawn into a [TextureView] (it scrolls with the list). [wants]: it begins by itself. Main thread only. */
 @Stable
-internal class VideoPlayer(context: Context, video: PlayedVideo, private val startAt: Int) : TextureView.SurfaceTextureListener {
+internal class VideoPlayer(context: Context, video: PlayedVideo, private val startAt: Int, private var wants: Boolean = true) : TextureView.SurfaceTextureListener {
     enum class State { Loading, Ready, Failed }
 
     var state by mutableStateOf(State.Loading)
         private set
     var playing by mutableStateOf(false)
+        private set
+
+    /** It plays, and what comes next is not here yet. */
+    var isShort by mutableStateOf(false)
+        private set
+
+    /** Why it is [State.Failed], for the user. */
+    var why = ""
         private set
     var duration by mutableIntStateOf(0)
         private set
@@ -49,7 +58,9 @@ internal class VideoPlayer(context: Context, video: PlayedVideo, private val sta
     private var surface: Surface? = null
     private var bytes: VideoStream.Bytes? = null
     private var isPrepared = false
-    private var wants = true
+
+    /** When it last moved on, in milliseconds of the phone's running time. */
+    private var movedAt = 0L
     private val audio = context.getSystemService(AudioManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(ATTRIBUTES)
@@ -62,7 +73,8 @@ internal class VideoPlayer(context: Context, video: PlayedVideo, private val sta
         p.setOnPreparedListener {
             isPrepared = true
             duration = it.duration.coerceAtLeast(0)
-            if (startAt > 0) it.seekTo(startAt)
+            // One that does not begin by itself shows where it stands.
+            if (startAt > 0 || !wants) it.seekTo(maxOf(startAt, 1))
             state = State.Ready
             if (wants) play()
         }
@@ -71,6 +83,8 @@ internal class VideoPlayer(context: Context, video: PlayedVideo, private val sta
             height = h
         }
         p.setOnCompletionListener {
+            // To the player a line that is lost is the end of the video.
+            if (bytes?.trouble != null) return@setOnCompletionListener fail()
             playing = false
             position = duration
             audio?.abandonAudioFocusRequest(focus)
@@ -102,6 +116,7 @@ internal class VideoPlayer(context: Context, video: PlayedVideo, private val sta
         }
         audio?.requestAudioFocus(focus)
         p.start()
+        movedAt = SystemClock.uptimeMillis()
         playing = true
     }
 
@@ -110,6 +125,7 @@ internal class VideoPlayer(context: Context, video: PlayedVideo, private val sta
         val p = player
         if (p != null && isPrepared && p.isPlaying) p.pause()
         playing = false
+        isShort = false
         audio?.abandonAudioFocusRequest(focus)
     }
 
@@ -120,10 +136,15 @@ internal class VideoPlayer(context: Context, video: PlayedVideo, private val sta
         p.seekTo(position)
     }
 
-    /** Where it stands, read while it plays. */
+    /** Where it stands, read while it plays. Android does not say that it waits when it reads from a [StreamSource]: it stands still. */
     fun tick() {
         val p = player ?: return
-        if (isPrepared) position = p.currentPosition
+        if (!isPrepared) return
+        val now = SystemClock.uptimeMillis()
+        val at = p.currentPosition
+        if (at != position) movedAt = now
+        position = at
+        isShort = now - movedAt > STILL_MS
     }
 
     fun release() {
@@ -139,6 +160,7 @@ internal class VideoPlayer(context: Context, video: PlayedVideo, private val sta
     }
 
     private fun fail() {
+        why = bytes?.trouble ?: "This phone cannot play it"
         state = State.Failed
         playing = false
         audio?.abandonAudioFocusRequest(focus)
@@ -161,6 +183,7 @@ internal class VideoPlayer(context: Context, video: PlayedVideo, private val sta
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 
     private companion object {
+        const val STILL_MS = 700L
         val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()
     }
 }

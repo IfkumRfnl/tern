@@ -10,9 +10,9 @@ import dev.terncode.calls.text
 import dev.terncode.design.overlay.Overlays
 import dev.terncode.design.page.Choice
 import dev.terncode.design.page.choose
-import dev.terncode.design.page.confirm
 import dev.terncode.feature.composer.model.Skill
 import dev.terncode.feature.inbox.model.ThreadKey
+import dev.terncode.feature.thread.view.AttachmentMark
 import dev.terncode.protocol.model.Message
 import java.net.URI
 import java.net.URLDecoder
@@ -70,6 +70,7 @@ internal class MessageChips(
     private val overlays: Overlays?,
     private val copy: (String) -> Unit,
     private val openFile: (String) -> Unit,
+    private val openAttachment: (AttachmentMark) -> Unit,
     private val openThread: (ThreadKey) -> Unit,
 ) {
     fun context(record: JsonElement?, label: String) {
@@ -79,9 +80,8 @@ internal class MessageChips(
             record.text("kind") == "mention" && path != null -> openFile(path)
             record.text("kind") == "thread" && record.text("threadId") != null -> openThread(ThreadKey(record.text("environmentId").orEmpty(), record.text("threadId").orEmpty()))
             record == null -> o.toast("Context unavailable")
-            else -> o.confirm(record.text("label") ?: label, record.text("text").orEmpty().ifEmpty { record.text("rangeLabel").orEmpty() }.take(MOST_SHOWN), "Copy context", danger = false) {
-                copy(record.text("text") ?: record.text("label").orEmpty())
-            }
+            record.text("attachmentId") != null -> openAttachment(AttachmentMark(record.text("attachmentId").orEmpty(), record.text("name") ?: label, record.text("kind") == "image"))
+            else -> o.context(ContextShown.of(record, label), copy)
         }
     }
 
@@ -115,7 +115,6 @@ internal class MessageChips(
     }
 
     private companion object {
-        const val MOST_SHOWN = 4_000
         const val MOST_SUB = 120
     }
 }

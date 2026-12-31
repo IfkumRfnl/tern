@@ -81,7 +81,14 @@ class FilesModel(val calls: MachineCalls, val place: Place, main: CoroutineConte
     private val scope = CoroutineScope(SupervisorJob() + main)
     private val children = mutableStateMapOf<String, List<Entry>>()
     private val open = mutableStateMapOf<String, Boolean>()
-    var words by mutableStateOf("")
+    private var ofTree by mutableStateOf("")
+    private var ofSearch by mutableStateOf("")
+
+    /** What stands over what is shown: the tree, or what was found. */
+    val words: String get() = if (names != null || lines != null) ofSearch else ofTree
+
+    /** The search has no answer: that nothing was found is not known. */
+    var isUnread by mutableStateOf(false)
         private set
     private var work by mutableIntStateOf(0)
     val busy: Boolean get() = work > 0
@@ -93,6 +100,7 @@ class FilesModel(val calls: MachineCalls, val place: Place, main: CoroutineConte
     var inContents by mutableStateOf(false)
         private set
     private var searching: Job? = null
+    private var asked = ""
 
     init {
         load("")
@@ -132,6 +140,7 @@ class FilesModel(val calls: MachineCalls, val place: Place, main: CoroutineConte
     }
 
     fun reload() {
+        if (names != null || lines != null) search(asked, inContents)
         for (folder in children.keys.toList()) load(folder)
         if (!isLoaded) load("")
     }
@@ -146,10 +155,10 @@ class FilesModel(val calls: MachineCalls, val place: Place, main: CoroutineConte
             work--
             val json = answer.value
             if (json == null) {
-                words = answer.trouble(calls.name).orEmpty()
+                ofTree = answer.trouble(calls.name).orEmpty()
                 return@launch
             }
-            words = if (json.flag("truncated")) "There is more in here than is shown." else ""
+            ofTree = if (json.flag("truncated")) "There is more in here than is shown." else ""
             children[folder] = json.list("entries").map { Entry(it.words("path").replace('\\', '/').trimEnd('/'), it.text("kind") == "directory", it.flag("ignored")) }
                 .filter { it.path.substringBeforeLast('/', "") == folder }
                 .sortedWith(compareBy({ !it.folder }, { it.name.lowercase() }))
@@ -159,6 +168,7 @@ class FilesModel(val calls: MachineCalls, val place: Place, main: CoroutineConte
     fun search(query: String, contents: Boolean) {
         searching?.cancel()
         inContents = contents
+        asked = query
         val q = query.trim()
         if (q.isEmpty()) {
             names = null
@@ -202,7 +212,8 @@ class FilesModel(val calls: MachineCalls, val place: Place, main: CoroutineConte
     }
 
     private fun said(answer: Answer) {
-        words = answer.trouble(calls.name).orEmpty()
+        isUnread = answer !is Answer.Given
+        ofSearch = answer.trouble(calls.name) ?: if (answer.value.flag("truncated")) "There are more than are shown. A longer word finds fewer." else ""
     }
 
     override fun close() = scope.cancel()
@@ -210,7 +221,7 @@ class FilesModel(val calls: MachineCalls, val place: Place, main: CoroutineConte
     private companion object {
         const val WAIT = 250L
         const val MOST_QUERY = 200
-        const val MOST_NAMES = 60
-        const val MOST_LINES = 100
+        const val MOST_NAMES = 200
+        const val MOST_LINES = 200
     }
 }

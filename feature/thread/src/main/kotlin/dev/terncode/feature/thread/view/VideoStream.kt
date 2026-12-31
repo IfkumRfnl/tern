@@ -2,7 +2,7 @@ package dev.terncode.feature.thread.view
 
 import android.media.MediaDataSource
 
-/** A video that is played while it comes, for one too large to be kept whole. */
+/** A video or a sound that is played while it comes: nothing of it is kept, so it may be of any size. */
 fun interface VideoStream {
     fun open(): Bytes
 
@@ -10,6 +10,9 @@ fun interface VideoStream {
     interface Bytes {
         /** -1 where the web does not say. */
         fun size(): Long
+
+        /** Why no more of it comes, for the user; null while nothing is wrong. A player only sees that it ends. */
+        val trouble: String? get() = null
 
         /** How many came, at least one; -1 at the end, or when they do not come. */
         fun read(at: Long, into: ByteArray, offset: Int, count: Int): Int

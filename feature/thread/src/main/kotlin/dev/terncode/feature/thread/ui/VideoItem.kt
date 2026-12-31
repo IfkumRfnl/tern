@@ -47,6 +47,8 @@ import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.Type
 import dev.terncode.feature.thread.view.AttachmentMark
 import dev.terncode.feature.thread.view.Pictures
+import dev.terncode.feature.thread.view.VideoStream
+import java.io.File
 import kotlinx.coroutines.launch
 
 private sealed interface Step {
@@ -86,17 +88,30 @@ internal fun VideoFrame(
     }
 }
 
-/** Its copy on the phone, or, when it is too large for one, as it comes. */
+/** Its copy on the phone, or else as it comes. */
 private suspend fun playable(pictures: Pictures?, video: AttachmentMark): Step =
     (pictures?.video(video)?.let(PlayedVideo::Kept) ?: pictures?.stream(video)?.let(PlayedVideo::Coming))?.let(Step::Playing) ?: Step.Gone
 
 @Composable
-private fun Played(theme: Theme, video: PlayedVideo, at: Int, full: ((Int) -> Unit)?) {
+private fun Played(theme: Theme, video: PlayedVideo, at: Int, full: ((Int) -> Unit)?, modifier: Modifier = Modifier.fillMaxSize(), begins: Boolean = true, isSound: Boolean = false) {
     val context = LocalContext.current
+    // Where it broke off, for the next attempt.
+    var from by remember(video) { mutableIntStateOf(at) }
     var attempt by remember(video) { mutableIntStateOf(0) }
-    val player = remember(video, attempt) { VideoPlayer(context, video, at) }
+    val player = remember(video, attempt) { VideoPlayer(context, video, from, wants = begins || attempt > 0) }
     DisposableEffect(player) { onDispose { player.release() } }
-    VideoSurface(theme, player, Modifier.fillMaxSize(), full?.let { f -> { from: Int -> player.pause(); f(from) } }) { attempt++ }
+    VideoSurface(theme, player, modifier, full?.let { f -> { at: Int -> player.pause(); f(at) } }, stay = isSound) {
+        from = player.position
+        attempt++
+    }
+}
+
+/** A video or a sound that is all there is on its page (T3 WorkspaceFileVideoPreview): its [file] on the phone, or as it comes. It waits to be played. */
+@Composable
+fun MediaPlace(theme: Theme, file: File?, stream: VideoStream?, isSound: Boolean, modifier: Modifier) {
+    val video = remember(file, stream) { file?.let(PlayedVideo::Kept) ?: stream?.let(PlayedVideo::Coming) } ?: return
+    // The black goes on under the navigation bar, the controls stand above it.
+    Played(theme, video, 0, null, modifier.background(Color.Black).windowInsetsPadding(WindowInsets.navigationBars), begins = false, isSound)
 }
 
 /** The first frame, when it is there, behind the play button and the name; "Video unavailable" when it did not come. */

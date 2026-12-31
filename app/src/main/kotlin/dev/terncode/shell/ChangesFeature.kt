@@ -135,10 +135,10 @@ internal class ChangesFeature(private val app: AppModel) : Feature {
         val groups by source.repositories.collectAsState()
         val stale by source.stale.collectAsState()
         Column {
-            if (stale) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Text("Not connected · showing the last diff read", Type.labelM, theme.status.warning, Modifier.weight(1f), maxLines = 2)
+            stale?.let { why -> Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text("${why.trimEnd('.')} · showing the last diff read", Type.labelM, theme.status.warning, Modifier.weight(1f), maxLines = 3)
                 Button(theme, "Retry", small = true) { source.load() }
-            }
+            } }
             (part as? ChangesPart.Turn)?.let { p -> turns.firstOrNull { it.number == p.number }?.unlisted }?.takeIf { it.isNotEmpty() }?.let {
                 Text("This turn's changes in ${it.joinToString()} cannot be listed.", Type.labelM, theme.text.secondary, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
             }

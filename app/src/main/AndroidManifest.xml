@@ -119,6 +119,7 @@
         <service android:name="dev.terncode.feature.voice.AloudService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <!-- What Android says of an update of the app, and the update itself while the app is away. -->
         <receiver android:name=".live.UpdateAnswer" android:exported="false" />
+        <receiver android:name=".live.StopCopy" android:exported="false" />
         <service android:name=".live.UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The profile installer is the only initializer allowed at start (plan 2.5). -->
         <provider

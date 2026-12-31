@@ -8,6 +8,14 @@ import org.junit.jupiter.api.Test
 
 class BrowserTest {
     @Test
+    fun `a server that listens everywhere is reached as localhost`() {
+        assertEquals("http://localhost:3000/a?b=0.0.0.0", Tunnel.localOf("http://0.0.0.0:3000/a?b=0.0.0.0"))
+        assertEquals("http://localhost:5173/", Tunnel.localOf("http://[::]:5173/"))
+        for (own in listOf("http://localhost:3000", "https://app.localhost/x", "http://[::1]:80/")) assertEquals(own, Tunnel.localOf(own))
+        for (other in listOf("https://example.com/0.0.0.0", "ftp://localhost/", "src/x.kt", "http://10.0.0.2:3000")) assertEquals(null, Tunnel.localOf(other), other)
+    }
+
+    @Test
     fun `what is typed as an address`() {
         assertEquals("http://localhost:3000/", addressOf("3000"))
         assertEquals("http://localhost:3000/a", addressOf(":3000/a"))

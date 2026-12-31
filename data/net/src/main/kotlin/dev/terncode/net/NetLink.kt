@@ -2,6 +2,7 @@ package dev.terncode.net
 
 import dev.terncode.calls.Answer
 import dev.terncode.calls.MachineSocket
+import dev.terncode.calls.RemoteFile
 import dev.terncode.calls.SideEvents
 import dev.terncode.connect.ConnectFailure
 import dev.terncode.connect.ProvenMachine
@@ -33,7 +34,6 @@ import dev.terncode.sync.SyncClock
 import dev.terncode.sync.SyncHttp
 import dev.terncode.sync.SyncThread
 import dev.terncode.sync.SyncTransport
-import dev.terncode.sync.ThreadDiff
 import dev.terncode.sync.ThreadLoad
 import dev.terncode.sync.ThreadSubscription
 import dev.terncode.sync.shell.ShellInput
@@ -42,12 +42,9 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -210,10 +207,6 @@ class NetLink internal constructor(
         ask(Flags.TURN_ITEM, Flags.turnItem(threadId, itemId), TURN_ITEM_MILLIS, ::item, done)
     }
 
-    override fun threadDiff(threadId: String, toTurn: Int, done: (ThreadDiff?) -> Unit) {
-        ask(Flags.THREAD_DIFF, Flags.threadDiff(threadId, toTurn), DIFF_MILLIS, ::diff, done)
-    }
-
     override fun olderSettled(before: OlderCursor, limit: Int, done: (List<ShellThread>?) -> Unit) {
         ask(Flags.OLDER_SETTLED, Flags.olderSettled(before, limit), PAGE_MILLIS, { exit -> exit.value?.takeIf { exit.exitTag == "Success" }?.let(DirectDecoder::shellPage) }, done)
     }
@@ -290,11 +283,20 @@ class NetLink internal constructor(
                 request.post(FileBody(body.file, body.type) { })
             }
         }
-        val answer = machine.send("http", request.build(), MachineHttp.Limits(millis, MOST_HTTP), cancelling) { signed().build() }
+        // Whoever asks knows how long it may take: a model is loaded, or a recording heard, without a word until it is done.
+        val patience = (millis / 1_000).coerceIn(NetEngine.READ_SECONDS, Int.MAX_VALUE.toLong()).toInt()
+        val answer = machine.send("http", request.build(), MachineHttp.Limits(millis, MOST_HTTP, MachineHttp.Silence(patience, if (body is HttpBody.Bytes) UPLOAD_SILENCE else NetEngine.READ_SECONDS.toInt())), cancelling) { signed().build() }
         val json = runCatching { Json.parseToJsonElement(answer.body) }.getOrNull()
         if (answer.isOk) return if (answer.body.isBlank()) Answer.Given(JsonNull) else json?.let { Answer.Given(it) } ?: Answer.None
-        val error = json as? JsonObject ?: return Answer.None
+        val error = json as? JsonObject ?: return plainRefusal(answer)
         return Answer.Refused(error.text("message")?.ifEmpty { null } ?: error.text("detail") ?: error.text("_tag") ?: "The machine refused it.", error.text("_tag"), error)
+    }
+
+    /** T3's browser stream says why in plain words. What stands before a machine answers for one that is away. */
+    private fun plainRefusal(answer: HttpAnswer): Answer {
+        if (answer.status in GATEWAY) return Answer.None
+        val said = answer.body.trim().takeIf { answer.header("content-type").orEmpty().startsWith("text/plain") && it.length in 1..MOST_SAID }
+        return Answer.Refused(said ?: "The machine refused it (${answer.status}).")
     }
 
     // Uploads
@@ -305,11 +307,12 @@ class NetLink internal constructor(
         ask(Flags.CREATE_UPLOAD, Flags.createUpload(upload), SLOT_MILLIS, ::slot) { slot ->
             when {
                 slot == null || at == null -> if (!cancelling.isCancelled) done(Uploaded.Failed)
-                cancelling.isCancelled -> release(slot.attachmentId)
+                slot.at == null -> if (!cancelling.isCancelled) done(Uploaded.Refused("Uploads not allowed"))
+                cancelling.isCancelled -> release(slot.at.attachmentId)
                 else -> transfer(cancelling) {
-                    val answer = post(at, slot, upload, progress, cancelling)
+                    val answer = post(at, slot.at, upload, progress, cancelling)
                     onSync {
-                        if (cancelling.isCancelled || answer !is Uploaded.Done) release(slot.attachmentId)
+                        if (cancelling.isCancelled || answer !is Uploaded.Done) release(slot.at.attachmentId)
                         if (!cancelling.isCancelled) done(answer)
                     }
                 }
@@ -346,17 +349,21 @@ class NetLink internal constructor(
     private fun post(at: HttpUrl, slot: UploadSlot, upload: Upload, progress: (Int) -> Unit, cancelling: Cancelling): Uploaded = try {
         val url = requireNotNull(at.resolve(slot.path))
         val answer = machine.send("upload", Request.Builder().url(url).post(FileBody(upload.file, upload.mime, progress)).build(), MachineHttp.UPLOAD, cancelling)
-        if (answer.isOk) Uploaded.Done(slot.attachmentId) else if (answer.status in REFUSALS) Uploaded.Refused else Uploaded.Failed
+        if (answer.isOk) Uploaded.Done(slot.attachmentId) else if (answer.status in REFUSALS) Uploaded.Refused(if (answer.status == TOO_LARGE) "Too large" else "Not accepted") else Uploaded.Failed
     } catch (_: ConnectFailure) {
         Uploaded.Failed
     } catch (_: RuntimeException) {
         Uploaded.Failed
     }
 
-    private fun slot(exit: ServerFrame.Exit): UploadSlot? {
-        val value = exit.value?.takeIf { exit.exitTag == "Success" } ?: return null
+    /** Null in it: this session may not upload there, and asking again changes nothing. */
+    private class Slotted(val at: UploadSlot?)
+
+    private fun slot(exit: ServerFrame.Exit): Slotted? {
+        val value = exit.value?.takeIf { exit.exitTag == "Success" }
+            ?: return Slotted(null).takeIf { (Replies.answer(exit) as? Answer.Refused)?.tag == "EnvironmentAuthorizationError" }
         val json = Json.parseToJsonElement(value).jsonObject
-        return UploadSlot.of(json.text("attachmentId"), json.text("relativeUrl"))
+        return UploadSlot.of(json.text("attachmentId"), json.text("relativeUrl"))?.let(::Slotted)
     }
 
     override fun download(attachmentId: String, name: String, into: File, done: (Boolean) -> Unit): Cancellable = asset(Flags.attachment(attachmentId, name), into, done)
@@ -375,6 +382,50 @@ class NetLink internal constructor(
             }
         }
         return cancelling
+    }
+
+    override fun read(resource: String, path: String?, from: Long, done: (FileAnswer) -> Unit): Cancellable {
+        val cancelling = Cancelling()
+        fun give(answer: FileAnswer) {
+            if (!cancelling.isCancelled) done(answer) else if (answer is FileAnswer.Coming) engine.io { answer.part.end() }
+        }
+        fun ask() {
+            ask(Flags.CREATE_ASSET, """{"resource":$resource}""", PAGE_MILLIS, { assetPath(it).orEmpty() }) { said ->
+                if (cancelling.isCancelled) Unit
+                else if (said == null) give(FileAnswer.Failed)
+                else if (said.isEmpty()) give(FileAnswer.Refused)
+                else open(said, from, cancelling, ::give)
+            }
+        }
+        // The address is good for an hour, and only for the file as it was.
+        if (path == null) ask() else open(path, from, cancelling) { if (it == FileAnswer.Refused && !cancelling.isCancelled) ask() else give(it) }
+        return cancelling
+    }
+
+    /** The address is signed, for this one file: no token goes with it. It does not take one of the few turns of [transfer], since it may stay open for as long as somebody watches. */
+    private fun open(path: String, from: Long, cancelling: Cancelling, done: (FileAnswer) -> Unit) {
+        val url = base?.resolve(path)?.takeIf { it.encodedPath.startsWith("/api/assets/") } ?: return done(FileAnswer.Failed)
+        transfers += cancelling
+        val isTaken = engine.io {
+            val answer = try {
+                machine.open("asset", url, from, cancelling)?.let { part ->
+                    FileAnswer.Coming(path, RemoteFile.Part(part.from, part.total, part.body) {
+                        transfers -= cancelling
+                        part.end()
+                    })
+                } ?: FileAnswer.Refused
+            } catch (_: ConnectFailure) {
+                FileAnswer.Failed
+            } catch (_: RuntimeException) {
+                FileAnswer.Failed
+            }
+            if (answer !is FileAnswer.Coming) transfers -= cancelling
+            onSync { done(answer) }
+        }
+        if (!isTaken) {
+            transfers -= cancelling
+            done(FileAnswer.Failed)
+        }
     }
 
     private fun assetPath(exit: ServerFrame.Exit): String? {
@@ -424,14 +475,6 @@ class NetLink internal constructor(
             timer.cancel()
             asked.cancel()
         }
-    }
-
-    private fun diff(exit: ServerFrame.Exit): ThreadDiff? {
-        val value = exit.value?.takeIf { exit.exitTag == "Success" } ?: return null
-        val all = Json.parseToJsonElement(value).jsonObject
-        fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val more = (all["repositories"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-        return ThreadDiff(all.text("diff"), more.map { ThreadDiff.Repository(it.text("name"), it.text("relativePath"), it.text("diff")) })
     }
 
     private fun item(exit: ServerFrame.Exit): TurnItem? {
@@ -520,13 +563,16 @@ class NetLink internal constructor(
         const val NO_FAVICON = "project-favicon-missing"
         const val TURN_ITEM_MILLIS = 10_000L
         const val STREAM_MILLIS = 20_000L
-        const val DIFF_MILLIS = 30_000L
         const val PAGE_MILLIS = 15_000L
         const val SLOT_MILLIS = 30_000L
         const val NOT_FOUND = 404
         const val MOST_HTTP = 24L shl 20
         val JSON = "application/json".toMediaType()
-        val REFUSALS = setOf(400, 409, 413, 415)
+        const val TOO_LARGE = 413
+        val REFUSALS = setOf(400, 409, TOO_LARGE, 415)
+        val GATEWAY = 502..504
+        const val MOST_SAID = 300
+        const val UPLOAD_SILENCE = 60
         const val NOT_LOADED = "Could not load older messages."
         val NOTHING = Cancellable { }
     }

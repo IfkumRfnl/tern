@@ -83,10 +83,10 @@ internal class LiveChanges(
     val branchRefs: StateFlow<String?> get() = refsFlow
     private val refsFlow = MutableStateFlow<String?>(null)
 
-    private val staleFlow = MutableStateFlow(false)
+    private val staleFlow = MutableStateFlow<String?>(null)
 
-    /** What is shown was kept from before and could not be read anew (T3's "not connected · Retry" band). */
-    val stale: StateFlow<Boolean> get() = staleFlow
+    /** Why what is shown, kept from before, could not be read anew; null when it is new (T3's band with Retry). */
+    val stale: StateFlow<String?> get() = staleFlow
 
     /** What was read of [part] before, shown until it is read anew. */
     fun seed(part: ChangesPart, patch: Patch) {
@@ -129,7 +129,7 @@ internal class LiveChanges(
         if (part == partFlow.value) return
         partFlow.value = part
         flow.value = ChangesState.Loading
-        staleFlow.value = false
+        staleFlow.value = null
         load()
     }
 
@@ -153,27 +153,28 @@ internal class LiveChanges(
         if (turns == asked) return
         asked = turns
         when (val p = partFlow.value) {
-            ChangesPart.Thread -> thread(machine, turns)
+            ChangesPart.Thread -> thread(turns)
             is ChangesPart.Turn -> turn(p)
             ChangesPart.Uncommitted -> git("working-tree", p)
             ChangesPart.Branch -> git("branch-range", p)
         }
     }
 
-    private fun thread(machine: Machine, turns: Int) {
+    private fun thread(turns: Int) {
         if (turns == 0) return show(Patch.EMPTY, ChangesPart.Thread)
-        machine.threadDiff(key.threadId, turns) { diff ->
-            // Another turn was done meanwhile.
-            if (isOver || asked != turns || partFlow.value != ChangesPart.Thread) return@threadDiff
-            if (diff == null) failed("The changes did not come from $name") else scope.launch { show(grouped(diff), ChangesPart.Thread) }
-        }
+        ask(ChangesPart.Thread, "orchestration.getFullThreadDiff", buildJsonObject {
+            put("threadId", key.threadId)
+            put("toTurnCount", turns)
+        }) { grouped(diffOf(it)) }
     }
+
+    private fun diffOf(json: JsonObject) = ThreadDiff(json.words("diff"), json.list("repositories").map { ThreadDiff.Repository(it.words("name"), it.words("relativePath"), it.words("diff")) })
 
     private fun turn(p: ChangesPart.Turn) = ask(p, "orchestration.getTurnDiff", buildJsonObject {
         put("threadId", key.threadId)
         put("fromTurnCount", maxOf(0, p.number - 1))
         put("toTurnCount", p.number)
-    }) { json -> grouped(ThreadDiff(json.words("diff"), json.list("repositories").map { ThreadDiff.Repository(it.words("name"), it.words("relativePath"), it.words("diff")) })) }
+    }) { grouped(diffOf(it)) }
 
     private fun grouped(diff: ThreadDiff): Patch {
         val repos = diff.repositories.filter { it.diff.isNotBlank() && it.folder.isNotEmpty() && it.folder != "." }
@@ -268,13 +269,13 @@ internal class LiveChanges(
     private fun show(patch: Patch, of: ChangesPart) {
         if (partFlow.value != of) return
         flow.value = ChangesState.Here(patch)
-        staleFlow.value = false
+        staleFlow.value = null
     }
 
     private fun failed(words: String) {
         asked = NONE
         // What is there is better than words about what is not.
-        if (flow.value !is ChangesState.Here) flow.value = ChangesState.Failed(words) else staleFlow.value = true
+        if (flow.value !is ChangesState.Here) flow.value = ChangesState.Failed(words) else staleFlow.value = words
     }
 
     override fun close() {

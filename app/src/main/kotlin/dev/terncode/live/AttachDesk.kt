@@ -727,7 +727,7 @@ internal class AttachDesk(private val ports: AttachPorts) : MachineWatcher {
             }
             item.now = when (answer) {
                 is Uploaded.Done -> item.now.copy(uploading = false, remoteId = answer.attachmentId, progress = 100)
-                Uploaded.Refused -> item.now.copy(uploading = false, problem = "Not accepted")
+                is Uploaded.Refused -> item.now.copy(uploading = false, problem = answer.why)
                 Uploaded.Failed -> item.now.copy(uploading = false)
             }
             if (answer is Uploaded.Done) {
@@ -747,7 +747,7 @@ internal class AttachDesk(private val ports: AttachPorts) : MachineWatcher {
         pumpAll()
         val message = synchronized(lock) { item.message } ?: return
         if (answer is Uploaded.Done) ports.on(job.environmentId, {}) { it.lookAgain() }
-        else if (answer == Uploaded.Refused) ports.refused(job.environmentId, message, item.now.name)
+        else if (answer is Uploaded.Refused) ports.refused(job.environmentId, message, item.now.name)
     }
 
     private fun rest(item: Item, pause: Long) {

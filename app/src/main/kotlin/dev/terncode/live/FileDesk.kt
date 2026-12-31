@@ -11,13 +11,21 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import dev.terncode.calls.MachineCalls
+import dev.terncode.calls.RemoteFile
+import dev.terncode.calls.Took
+import dev.terncode.calls.writeTo
 import dev.terncode.feature.thread.view.AttachmentMark
 import java.io.DataInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.OutputStream
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -32,11 +40,11 @@ import kotlinx.serialization.json.put
 internal class FileDesk(private val folder: File, private val calls: (String) -> MachineCalls, private val web: WebFetch = WebFetch.Pdfs) {
     private val turns = Semaphore(3)
 
-    suspend fun attachment(environmentId: String, id: String, name: String): File? = fetch(environmentId, buildJsonObject {
+    suspend fun attachment(environmentId: String, id: String, name: String, failed: (String) -> Unit = {}): File? = fetch(environmentId, buildJsonObject {
         put("_tag", "attachment")
         put("attachmentId", id)
         if (name.isNotBlank()) put("fileName", name.trim().take(MOST_NAME))
-    }, name, again = false)
+    }, name, again = false, failed = failed)
 
     /** A picture of a message, one a tool opened or answered with, or one written into a message ([PictureResources]). */
     suspend fun picture(environmentId: String, picture: AttachmentMark): File? {
@@ -50,17 +58,20 @@ internal class FileDesk(private val folder: File, private val calls: (String) ->
         if (to.exists() || PictureResources.writeInline(picture, to)) to.also { trim(it) } else null
     }
 
-    /** [again]: it may have changed since. Null: it did not come. */
-    suspend fun fetch(environmentId: String, resource: JsonObject, name: String, again: Boolean): File? = turns.withPermit {
+    /** [again]: it may have changed since. [most]: how large it may be, null for as large as there is room. Null: it did not come, and [failed] says why. */
+    suspend fun fetch(environmentId: String, resource: JsonObject, name: String, again: Boolean, most: Long? = null, seen: Seen = { _, _ -> }, failed: (String) -> Unit = {}): File? = turns.withPermit {
         withContext(Dispatchers.IO) {
             val to = File(File(folder, hashOf(environmentId).take(12) + hashOf("$environmentId/$resource")), clean(name))
             if (to.exists() && !again) return@withContext to.also { it.setLastModified(System.currentTimeMillis()) }
             to.parentFile?.mkdirs()
             val part = File(to.parentFile, UUID.randomUUID().toString())
-            val isThere = calls(environmentId).fetch(resource, part)
-            if (!isThere || !part.renameTo(to)) {
+            val machine = calls(environmentId)
+            try {
+                val took = machine.file(resource).takeInto(part, most ?: roomOf(folder), seen)
+                if (took != Took.Whole) return@withContext null.also { failed(took.words(machine.name, most)) }
+                if (!part.renameTo(to)) return@withContext null.also { failed(Took.TooLarge.words(machine.name)) }
+            } finally {
                 part.delete()
-                return@withContext null
             }
             trim(to)
             to
@@ -145,6 +156,40 @@ internal class FileDesk(private val folder: File, private val calls: (String) ->
         fun clean(name: String): String = name.substringAfterLast('/').substringAfterLast('\\').filter { it >= ' ' && it !in "\u007F:*?\"<>|" }.trim().trim('.').takeLast(120).ifEmpty { "file" }
     }
 }
+
+/** [writeTo], ended when nobody waits for it any more. Closes [out]. */
+internal suspend fun RemoteFile.take(out: OutputStream, most: Long, seen: Seen = { _, _ -> }): Took = coroutineScope {
+    val watch = launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            close()
+        }
+    }
+    try {
+        withContext(Dispatchers.IO) {
+            try {
+                out.use { writeTo(it, most, seen) }
+            } catch (_: IOException) {
+                Took.TooLarge
+            }
+        }
+    } finally {
+        watch.cancel()
+    }
+}
+
+private suspend fun RemoteFile.takeInto(file: File, most: Long, seen: Seen): Took {
+    val out = try {
+        file.outputStream()
+    } catch (_: IOException) {
+        return Took.TooLarge
+    }
+    return take(out, most, seen)
+}
+
+/** What a file may take where [folder] is: a phone without any room left does not work well. */
+internal fun roomOf(folder: File): Long = (folder.usableSpace - (256L shl 20)).coerceAtLeast(0)
 
 /** Lets another app read one fetched file, which the user has handed to it. */
 class SharedFiles : ContentProvider() {

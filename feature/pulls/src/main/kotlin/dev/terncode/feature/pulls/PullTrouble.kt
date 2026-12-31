@@ -40,5 +40,5 @@ internal object PullTrouble {
 }
 
 /** What to tell the user when it was not given: T3's words for a pull request error, else the machine's. */
-internal fun said(answer: Answer, machine: String): String? =
+fun said(answer: Answer, machine: String): String? =
     (answer as? Answer.Refused)?.let { PullTrouble.of(it.error) } ?: answer.trouble(machine)

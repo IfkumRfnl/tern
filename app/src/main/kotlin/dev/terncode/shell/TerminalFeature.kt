@@ -17,6 +17,7 @@ import dev.terncode.feature.terminal.TerminalHost
 import dev.terncode.feature.terminal.TerminalModel
 import dev.terncode.feature.terminal.TerminalPage
 import dev.terncode.feature.terminal.TerminalPlace
+import dev.terncode.feature.terminal.TerminalQuote
 import dev.terncode.live.ContextPiece
 import dev.terncode.nav.Destination
 import kotlinx.serialization.json.buildJsonObject
@@ -54,22 +55,29 @@ internal class TerminalFeature(private val app: AppModel) : Feature {
         }
 
         /** As T3's `terminal` record (composerContext.ts): it goes with the next message, and the agent knows it for output. */
-        override val quote: ((String) -> Unit)? = { text ->
-            val lines = text.trimEnd().lines()
-            val id = "terminal-${System.currentTimeMillis()}"
-            val terminal = to[5].ifEmpty { "term-1" }
-            val record = buildJsonObject {
-                put("version", 1)
-                put("contextId", id)
-                put("label", "Terminal: " + lines.first().take(60))
-                put("kind", "terminal")
-                put("terminalId", terminal)
-                put("terminalLabel", "Terminal")
-                put("lineStart", 0)
-                put("lineEnd", maxOf(0, lines.size - 1))
-                put("text", text.trimEnd().takeLast(64_000))
+        override val quote: ((TerminalQuote) -> String?)? = { q ->
+            val text = q.text.trimEnd()
+            val lines = text.lines()
+            when {
+                text.isBlank() -> "There is nothing in it"
+                text.length > MOST_QUOTED -> "Too much for one message. Select fewer lines"
+                else -> null.also {
+                    val id = "terminal-${System.currentTimeMillis()}"
+                    val first = lines.first { it.isNotBlank() }.trim()
+                    val record = buildJsonObject {
+                        put("version", 1)
+                        put("contextId", id)
+                        put("label", "${q.label}: " + first.take(60))
+                        put("kind", "terminal")
+                        put("terminalId", q.id)
+                        put("terminalLabel", q.label)
+                        put("lineStart", 1)
+                        put("lineEnd", lines.size)
+                        put("text", text)
+                    }
+                    app.phone?.backend?.contexts?.add(ThreadKey(to[0], to[1]), ContextPiece(id, "${q.label}: " + first.take(24), record))
+                }
             }
-            app.phone?.backend?.contexts?.add(ThreadKey(to[0], to[1]), ContextPiece(id, "Terminal: " + lines.first().take(24), record))
         }
 
         override val scripts: List<ScriptRun> get() = scriptsOf(app, to[0], to[4])
@@ -77,6 +85,9 @@ internal class TerminalFeature(private val app: AppModel) : Feature {
     }
 
     companion object {
+        /** T3's COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS. */
+        private const val MOST_QUOTED = 64_000
+
         fun of(place: Place, worktree: String, projectId: String, terminal: String = "") = Destination.At(FeatureKey.Terminal, place.environmentId, place.threadId, place.folder, worktree, projectId, terminal)
     }
 }

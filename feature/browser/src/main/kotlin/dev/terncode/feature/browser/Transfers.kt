@@ -80,7 +80,7 @@ private fun nameOf(context: Context, uri: Uri): String? = runCatching {
 internal suspend fun fetchDownload(calls: MachineCalls, threadId: String, tabId: String, o: Offered, into: File): Boolean = withContext(Dispatchers.IO) {
     var failed = false
     val status = FileOutputStream(into).use { out ->
-        calls.stream("/api/preview-stream/download", mapOf("threadId" to threadId, "tabId" to tabId, "id" to o.id), 120_000) { bytes, n ->
+        calls.stream("/api/preview-stream/download", mapOf("threadId" to threadId, "tabId" to tabId, "id" to o.id)) { bytes, n ->
             try {
                 out.write(bytes, 0, n)
                 true
@@ -121,7 +121,7 @@ private val LOOPBACK = setOf("localhost", "127.0.0.1", "0.0.0.0", "::1")
 internal suspend fun fetchPdf(calls: MachineCalls, pdf: PdfAsset, into: File): Boolean = withContext(Dispatchers.IO) {
     var failed = false
     val status = FileOutputStream(into).use { out ->
-        calls.stream(pdf.path, pdf.query, 120_000) { bytes, n ->
+        calls.stream(pdf.path, pdf.query) { bytes, n ->
             try {
                 out.write(bytes, 0, n)
                 true

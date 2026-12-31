@@ -3,6 +3,7 @@ package dev.terncode.live
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import dev.terncode.feature.composer.field.PastedText
 import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.nav.Destination
 
@@ -17,7 +18,7 @@ internal object Arrivals {
     fun take(context: Context, intent: Intent, backend: Backend, say: (String) -> Unit): Destination? {
         if (intent.getBooleanExtra(TAKEN, false)) return null
         val to = when (intent.action) {
-            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shared(context.applicationContext, intent, backend)
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shared(context.applicationContext, intent, backend, say)
             Intent.ACTION_VIEW -> intent.dataString?.let { link(it, backend, say) }
             else -> null
         }
@@ -25,16 +26,21 @@ internal object Arrivals {
         return to
     }
 
-    private fun shared(context: Context, intent: Intent, backend: Backend): Destination? {
+    private fun shared(context: Context, intent: Intent, backend: Backend, say: (String) -> Unit): Destination? {
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty().trim()
-        val words = listOf(subject.takeIf { it !in text }.orEmpty(), text).filter { it.isNotEmpty() }.joinToString("\n").take(MOST)
+        val words = listOf(subject.takeIf { it !in text }.orEmpty(), text).filter { it.isNotEmpty() }.joinToString("\n")
         @Suppress("DEPRECATION")
         val files = if (intent.action == Intent.ACTION_SEND) listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)) else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
         if (words.isEmpty() && files.isEmpty()) return null
         if (files.isEmpty()) PastedLinks.of(words)?.let { return pasted(it, backend) }
-        if (words.isNotEmpty()) backend.giveNew(words + "\n")
-        if (files.isNotEmpty()) backend.attachments.add(Drafts.NEW, files.take(MOST_FILES).map { uri -> { PickedUri(context, uri).picked() } })
+        // As when it is pasted: a log goes along as a file, whole.
+        val asFile = words.takeIf(PastedText::isLarge)?.let { PastedText.nextName(backend.attachments[Drafts.NEW].map { a -> a.name }) to it.toByteArray() }
+        if (words.isNotEmpty() && asFile == null) backend.giveNew(words + "\n")
+        val room = AttachDesk.MOST - backend.attachments[Drafts.NEW].size - (if (asFile == null) 0 else 1)
+        if (files.size > room) say("${AttachDesk.MOST} files at most: ${files.size - maxOf(0, room)} were left out")
+        val all = listOfNotNull(asFile).map { (name, bytes) -> { Picked(name, "text/plain") { bytes.inputStream() } } } + files.take(maxOf(0, room)).map { uri -> { PickedUri(context, uri).picked() } }
+        if (all.isNotEmpty()) backend.attachments.add(Drafts.NEW, all)
         return Destination.NewThread()
     }
 
@@ -67,6 +73,4 @@ internal object Arrivals {
     }
 
     private const val TAKEN = "dev.terncode.taken"
-    private const val MOST = 100_000
-    private const val MOST_FILES = 20
 }

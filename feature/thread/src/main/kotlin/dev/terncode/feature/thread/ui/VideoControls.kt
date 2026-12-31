@@ -57,9 +57,9 @@ import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.Type
 import kotlinx.coroutines.delay
 
-/** [player] drawn, contained in the place, with its controls; it pauses when the screen goes. [full]: to full screen, from where it stands. */
+/** [player] drawn, contained in the place, with its controls; it pauses when the screen goes. [full]: to full screen, from where it stands. [stay]: the controls do, as there is nothing else to see. */
 @Composable
-internal fun VideoSurface(theme: Theme, player: VideoPlayer, modifier: Modifier, full: ((Int) -> Unit)?, retry: () -> Unit) {
+internal fun VideoSurface(theme: Theme, player: VideoPlayer, modifier: Modifier, full: ((Int) -> Unit)?, stay: Boolean = false, retry: () -> Unit) {
     val life = LocalLifecycleOwner.current
     DisposableEffect(player, life) {
         val watcher = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) player.pause() }
@@ -74,18 +74,21 @@ internal fun VideoSurface(theme: Theme, player: VideoPlayer, modifier: Modifier,
     }
     var controls by remember(player) { mutableStateOf(true) }
     LaunchedEffect(controls, player.playing) {
-        if (controls && player.playing) {
+        if (controls && player.playing && !stay) {
             delay(HIDE_MS)
             controls = false
         }
     }
-    Box(modifier.background(Color.Black).pointerInput(player) { detectTapGestures { controls = !controls } }, Alignment.Center) {
+    Box(modifier.background(Color.Black).pointerInput(player) { detectTapGestures { controls = stay || !controls } }, Alignment.Center) {
         val ratio = if (player.width > 0 && player.height > 0) player.width.toFloat() / player.height else 16f / 9f
         AndroidView({ TextureView(it).apply { surfaceTextureListener = player } }, Modifier.aspectRatio(ratio))
         when (player.state) {
-            VideoPlayer.State.Failed -> Unavailable(theme, retry)
+            VideoPlayer.State.Failed -> Unavailable(theme, player.why, retry)
             VideoPlayer.State.Loading -> Spinner()
-            VideoPlayer.State.Ready -> if (controls || !player.playing) Controls(theme, player, full)
+            VideoPlayer.State.Ready -> {
+                if (controls || !player.playing) Controls(theme, player, full)
+                else if (player.isShort) Spinner()
+            }
         }
     }
 }
@@ -94,6 +97,7 @@ internal fun VideoSurface(theme: Theme, player: VideoPlayer, modifier: Modifier,
 private fun Controls(theme: Theme, player: VideoPlayer, full: ((Int) -> Unit)?) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f))) {
         val label = if (player.playing) "Pause video" else "Play video"
+        if (player.playing && player.isShort) Box(Modifier.align(Alignment.Center)) { Spinner(side = 60.dp) }
         Box(
             Modifier.align(Alignment.Center).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
                 .tap(theme, PressLook.IconButton, label = label) { if (player.playing) player.pause() else player.play() },
@@ -153,11 +157,12 @@ internal fun Spinner(color: Color = Color.White, side: androidx.compose.ui.unit.
     }
 }
 
-/** T3's "Video unavailable", with a way to try again. */
+/** T3's "Video unavailable", why, and a way to try again. */
 @Composable
-internal fun Unavailable(theme: Theme, retry: () -> Unit) {
+internal fun Unavailable(theme: Theme, why: String, retry: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black).padding(12.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Text("Video unavailable", Type.labelS, Color.White.copy(alpha = 0.8f), maxLines = 2)
+        if (why.isNotEmpty()) Text(why, Type.labelS, Color.White.copy(alpha = 0.6f), Modifier.padding(top = 4.dp), maxLines = 3)
         Text("Retry", Type.labelM, Color.White, Modifier.tap(theme, PressLook.IconButton, label = "Retry video", onClick = retry).padding(12.dp), maxLines = 1)
     }
 }

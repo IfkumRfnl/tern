@@ -42,7 +42,7 @@ internal class PickedUri(private val context: Context, private val uri: Uri, pri
 /**
  * A picture larger than an agent sees is made smaller before it goes up, unless [resizes] is off; one of a kind T3 does not take
  * becomes a JPEG. When this phone cannot read or write it, it goes as it is (T3 `fitComposerImageFile`, composerImageFit.ts at
- * bd8b92385).
+ * bd8b92385). One too large for a picture that must stay what it is (it moves, or [resizes] is off) goes as a file, whole.
  */
 internal fun prepare(picked: Picked, file: File, resizes: Boolean = true): Prepared {
     copyOf(picked, file)
@@ -51,6 +51,7 @@ internal fun prepare(picked: Picked, file: File, resizes: Boolean = true): Prepa
     val isTaken = mime in IMAGES
     val isLarge = file.length() > MOST_BYTES
     if (isTaken && !isLarge && (!resizes || mime !in SCALED || !isOverEdge(file))) return Prepared(picked.name, mime, true)
+    if (isTaken && isLarge && (!resizes || mime !in SCALED)) return Prepared(picked.name, mime, false)
     val asPng = mime == "image/png"
     val made = File(file.path + ".made")
     val isMade = try {

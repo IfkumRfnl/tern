@@ -42,7 +42,7 @@ internal fun rememberPickers(app: AppModel, draftKey: () -> String): ((PickKind)
         val app = context.applicationContext
         if (uris.isNotEmpty()) backend.attachments.add(draftKey(), uris.map { uri -> { PickedUri(app, uri, isOurs).picked() } })
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { take(it) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { take(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it) }
     // The app may be ended while the camera is in front.
     var shot by rememberSaveable { mutableStateOf<String?>(null) }
@@ -78,5 +78,3 @@ internal fun rememberPickers(app: AppModel, draftKey: () -> String): ((PickKind)
         }
     }
 }
-
-private const val MOST_PHOTOS = 20

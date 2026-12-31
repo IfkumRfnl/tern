@@ -258,8 +258,8 @@ private class OutputView(private val look: Look, private val lines: () -> List<S
         val whole = all.size * look.output.line + 2 * pad
         val height = minOf(whole, most)
         rangeY = (whole - height).toFloat()
-        // The longest of the lines near the end is found by its length: cells are of one width.
-        rangeX = max(0f, all.takeLast(MEASURED).maxOf { it.length } * look.output.advance + 2 * pad + look.px(2f) - width)
+        // The longest line is found by its length: cells are of one width.
+        rangeX = max(0f, all.maxOf { it.length } * look.output.advance + 2 * pad + look.px(2f) - width)
         return height
     }
 
@@ -272,15 +272,20 @@ private class OutputView(private val look: Look, private val lines: () -> List<S
         val edge = hairline()
         clipRect(edge, edge, size.width - edge, size.height - edge) {
             val c = drawContext.canvas.nativeCanvas
+            val cell = look.output.advance
             for (i in first..last) {
                 val line = all[i]
-                if (line.isNotBlank()) c.drawText(line, 0, minOf(line.length, LONGEST), pad + edge - x, top + i * step + look.output.baseline, look.output.paint)
+                if (line.isBlank()) continue
+                // Of a very long line (JSON, a bundle) only the part that is seen.
+                var from = if (line.length <= LONGEST) 0 else ((x - pad) / cell).toInt().coerceIn(0, line.length)
+                if (from in 1..<line.length && line[from].isLowSurrogate()) from--
+                val to = if (line.length <= LONGEST) line.length else minOf(line.length, from + (size.width / cell).toInt() + 3)
+                if (to > from) c.drawText(line, from, to, pad + edge - x + from * cell, top + i * step + look.output.baseline, look.output.paint)
             }
         }
     }
 
     private companion object {
-        const val MEASURED = 2000
         const val LONGEST = 2000
     }
 }

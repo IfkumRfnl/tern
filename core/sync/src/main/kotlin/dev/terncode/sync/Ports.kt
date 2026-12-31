@@ -67,9 +67,6 @@ interface SyncTransport {
     /** `orchestration.getTurnItem`; null when it failed, has no such item or took more than ten seconds. */
     fun turnItem(threadId: String, itemId: String, done: (TurnItem?) -> Unit)
 
-    /** `orchestration.getFullThreadDiff`, all up to a turn; null when it failed or took more than half a minute. */
-    fun threadDiff(threadId: String, toTurn: Int, done: (ThreadDiff?) -> Unit) = done(null)
-
     /** `orchestration.getOlderSettledThreads`: the next [limit] (50 at most) below [before], the latest first; null when it failed. */
     fun olderSettled(before: OlderCursor, limit: Int, done: (List<ShellThread>?) -> Unit) = done(null)
 }

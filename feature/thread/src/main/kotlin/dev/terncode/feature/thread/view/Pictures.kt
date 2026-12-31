@@ -20,13 +20,13 @@ interface Pictures {
     /** A video's first frame ([VideoMarks]), main thread, at once: what is in memory. */
     fun poster(video: AttachmentMark): ImageBitmap? = null
 
-    /** Its first frame, from its copy on the phone, fetched for it as T3 reads one for its poster. Null when it does not come. */
+    /** Its first frame, for which only a little of it is read, as T3 reads one for its poster. Null when it does not come. */
     suspend fun loadPoster(video: AttachmentMark): ImageBitmap? = null
 
-    /** The video on the phone, to play, fetched now when it is not there yet. Null when it does not come. */
+    /** The video's copy on the phone, to play: a small one on the web is fetched for it now. Null when there is none; then [stream]. */
     suspend fun video(video: AttachmentMark): File? = null
 
-    /** One that [video] does not bring, as it is too large to be kept: played while it comes. Null: there is no such way. */
+    /** One that [video] does not bring, of any size: played while it comes. Null: there is no such way. */
     fun stream(video: AttachmentMark): VideoStream? = null
 }
 

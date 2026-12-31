@@ -56,6 +56,29 @@ class UploadTest {
     }
 
     @Test
+    fun `a session that may not upload is told so, any other failure is tried again`() {
+        rig.open()
+        fun failure(tag: String) = """{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"$tag"}}]}"""
+        slots(failure("EnvironmentAuthorizationError"))
+        assertTrue(upload() is Uploaded.Refused)
+        slots(failure("AttachmentUploadSigningKeyError"))
+        assertEquals(Uploaded.Failed, upload())
+    }
+
+    @Test
+    fun `what a machine says in plain words is told, and a gateway is no machine`() {
+        rig.open()
+        fun ask(told: Told): dev.terncode.calls.Answer {
+            rig.handler = { told }
+            return rig.answer { done -> rig.link.http("api/x", null, 5_000, done) }
+        }
+        val words = "The page's file picker is no longer open."
+        assertEquals(words, (ask(Told(409, words, mapOf("content-type" to "text/plain"))) as dev.terncode.calls.Answer.Refused).words)
+        assertTrue("404" in (ask(Told(404, "<html>no</html>", mapOf("content-type" to "text/html"))) as dev.terncode.calls.Answer.Refused).words)
+        assertEquals(dev.terncode.calls.Answer.None, ask(Told(502, "bad gateway", mapOf("content-type" to "text/plain"))))
+    }
+
+    @Test
     fun `an address that is not for uploads is not used`() {
         rig.open()
         rig.handler = { Told(204, "") }
@@ -75,7 +98,7 @@ class UploadTest {
     fun `what did not arrive is released, once, and never sent twice`() {
         rig.open()
         slots(slot())
-        for ((status, answer) in listOf(400 to Uploaded.Refused, 409 to Uploaded.Refused, 404 to Uploaded.Failed, 500 to Uploaded.Failed, 302 to Uploaded.Failed, 503 to Uploaded.Failed)) {
+        for ((status, answer) in listOf(400 to Uploaded.Refused("Not accepted"), 409 to Uploaded.Refused("Not accepted"), 404 to Uploaded.Failed, 500 to Uploaded.Failed, 302 to Uploaded.Failed, 503 to Uploaded.Failed)) {
             val before = rig.machine.count(path)
             val released = released().size
             rig.handler = { Told(status, "no") }

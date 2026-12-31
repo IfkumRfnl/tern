@@ -1,15 +1,18 @@
 package dev.terncode.net
 
+import dev.terncode.calls.RemoteFile
 import dev.terncode.connect.ConnectFailure
 import dev.terncode.sync.Cancellable
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.Call
+import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import okio.buffer
@@ -128,6 +131,55 @@ internal class MachineHttp(private val engine: NetEngine) {
         }
     }
 
+    /**
+     * From byte [from] on, as it is read; null when it is refused. No limit on all of it, in bytes or in time, only on the
+     * [Silence]. By HTTP/1.1: a player that is paused does not read, and one that shares its connection would fill the memory
+     * and hold the others up.
+     */
+    fun open(step: String, url: HttpUrl, from: Long, cancelling: Cancelling): RemoteFile.Part? {
+        if (engine.isQuiet(url)) engine.dropIdle()
+        val request = Request.Builder().url(url).header("Range", "bytes=$from-").header("Accept-Encoding", "identity").tag(Silence::class.java, FILE).build()
+        val call = engine.socketCall(request, 0)
+        if (!cancelling.take(call)) throw ConnectFailure(step, null, "cancelled")
+        val response = try {
+            call.execute()
+        } catch (e: IOException) {
+            throw ConnectFailure.network(step, e)
+        }
+        engine.answered(url)
+        val (at, total) = when (response.code) {
+            206 -> RemoteFile.rangeOf(response.header("Content-Range"))
+            200 -> 0L to response.body.contentLength()
+            // Nothing of a file that is empty.
+            416 -> (if (from == 0L && response.header("Content-Range") == "bytes */0") 0L else -1L) to 0L
+            else -> -1L to -1L
+        }
+        if (at in 0..from) {
+            val body = Body(if (response.code == 416) ByteArray(0).inputStream() else response.body.byteStream(), response)
+            return RemoteFile.Part(at, total, body) {
+                call.cancel()
+                body.close()
+            }
+        }
+        response.close()
+        if (response.code >= 500 || response.code == 408 || response.code == 429) throw ConnectFailure(step, response.code, "http_status")
+        return null
+    }
+
+    /** It is ended on another thread than it is read on: that waits for the read, which the cancelled call has ended. */
+    private class Body(private val from: InputStream, private val response: Response) : InputStream() {
+        @Synchronized
+        override fun read(): Int = from.read()
+
+        @Synchronized
+        override fun read(b: ByteArray, off: Int, len: Int): Int = from.read(b, off, len)
+
+        @Synchronized
+        override fun close() {
+            runCatching { response.close() }
+        }
+    }
+
     /** Decompressed, as OkHttp does it; so the limit is on what is kept in memory. */
     private fun read(step: String, response: Response, limit: Long): String {
         val source = response.body.source()
@@ -157,7 +209,10 @@ internal class MachineHttp(private val engine: NetEngine) {
 
         private const val PART = 16L * 1024
 
-        /** T3's own limit of a picture is ten. */
+        /** Of a file that is played or kept, which may be of any size. */
+        private val FILE = Silence(30)
+
+        /** A picture, or a page: T3's own limit of a picture is ten. Not for videos and other files ([open]). */
         val ASSET = Limits(600_000, 25L shl 20, Silence(30))
 
         /**

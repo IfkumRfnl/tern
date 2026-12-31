@@ -1,15 +1,24 @@
 package dev.terncode.live
 
+import dev.terncode.calls.FileRefused
+import dev.terncode.calls.RemoteFile
+import dev.terncode.calls.Took
 import dev.terncode.feature.thread.view.VideoStream
 import java.io.IOException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 /**
- * The bytes of a video on the web as a player asks for them, through the guarded [WebFetch] at every request. It holds at most
- * [MOST_HELD] of them in memory and none on the disk. [open]: the video from a place on, null when it does not come.
+ * The bytes of a video or a sound as a player asks for them: of one on the web through the guarded [WebFetch] at every request,
+ * of a machine's from the machine ([ofMachine]). It holds at most [MOST_HELD] of them in memory and none on the disk.
+ * [open]: from a place on, null when it does not come, and then it is not asked again. [why]: the words for that. [letGo]: ends an [open] that waits.
  */
-internal class WebStream(private val open: (from: Long) -> WebFetch.Fetched?, private val closer: Executor = CLOSER) : VideoStream.Bytes {
+internal class WebStream(
+    private val open: (from: Long) -> WebFetch.Fetched?,
+    private val closer: Executor = CLOSER,
+    private val why: () -> String = { "It did not come from the web" },
+    private val letGo: () -> Unit = {},
+) : VideoStream.Bytes {
     private val pieces = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?) = size > MOST_HELD / PIECE
     }
@@ -25,9 +34,13 @@ internal class WebStream(private val open: (from: Long) -> WebFetch.Fetched?, pr
     @Volatile
     private var isClosed = false
 
+    @Volatile
+    override var trouble: String? = null
+        private set
+
     @Synchronized
     override fun size(): Long {
-        if (size == UNKNOWN && !isClosed) try {
+        if (size == UNKNOWN && !isClosed && trouble == null) try {
             goTo(0)
         } catch (_: IOException) {
         }
@@ -36,7 +49,7 @@ internal class WebStream(private val open: (from: Long) -> WebFetch.Fetched?, pr
 
     @Synchronized
     override fun read(at: Long, into: ByteArray, offset: Int, count: Int): Int {
-        if (isClosed || at < 0 || size >= 0 && at >= size) return -1
+        if (isClosed || trouble != null || at < 0 || size >= 0 && at >= size) return -1
         val from = at / PIECE * PIECE
         val piece = pieces[from] ?: fetch(from) ?: return -1
         val n = minOf(count, piece.size - (at - from).toInt())
@@ -70,17 +83,24 @@ internal class WebStream(private val open: (from: Long) -> WebFetch.Fetched?, pr
                 drop()
             }
         }
+        fail()
         return null
+    }
+
+    private fun fail() {
+        if (!isClosed) trouble = why()
     }
 
     /** What comes next is the byte at [to]: read on to there when it is near, else asked for. */
     private fun goTo(to: Long): Boolean {
         if (coming == null || to < at || to - at > NEAR) {
             drop()
-            val got = open(to) ?: return false
+            val got = open(to) ?: return false.also { fail() }
             coming = got
             at = got.from
             if (isClosed || at > to) return false.also { drop() }
+            // Another file by now: its bytes do not fit to those that were read.
+            if (size >= 0 && got.total >= 0 && got.total != size) return false.also { drop(); fail() }
             if (got.total >= 0) size = got.total else if (size == UNKNOWN) size = -1
             // A server that sends no parts sends all of it: what lies before is read past, but not without end.
             if (to - at > MOST_PASSED) return false.also { drop() }
@@ -104,11 +124,34 @@ internal class WebStream(private val open: (from: Long) -> WebFetch.Fetched?, pr
 
     override fun close() {
         isClosed = true
+        letGo()
         // Ends what is waited for, too.
         coming?.let { closer.execute(it::end) }
     }
 
     companion object {
+        /**
+         * A [file] of a machine's, as T3 gives its player the signed address. [beside]: the same on the web, for one the machine
+         * was only asked for as it may read more there; tried when it refuses.
+         */
+        fun ofMachine(file: RemoteFile, name: () -> String, beside: ((from: Long) -> WebFetch.Fetched?)? = null): WebStream {
+            var took = Took.Away
+            var isBeside = false
+            return WebStream({ from ->
+                if (isBeside) beside?.invoke(from) else try {
+                    val part = file.open(from)
+                    WebFetch.Fetched("", part.body, total = part.total, from = part.from, cut = part::end)
+                } catch (_: FileRefused) {
+                    took = Took.Refused
+                    isBeside = beside != null
+                    beside?.invoke(from)
+                } catch (_: IOException) {
+                    took = Took.Away
+                    null
+                }
+            }, why = { took.words(name()) }, letGo = file::close)
+        }
+
         const val PIECE = 256 shl 10
         const val MOST_HELD = 8 shl 20
         private const val NEAR = 512L shl 10

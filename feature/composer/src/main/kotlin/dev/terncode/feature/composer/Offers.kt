@@ -53,6 +53,14 @@ internal fun Offers(theme: Theme, offers: List<Suggestion>, run: RunControl, onP
     }
 }
 
+/** Words where the offers would stand. */
+@Composable
+internal fun OffersNote(theme: Theme, words: String) {
+    Box(Modifier.appear(dy = 8.dp).padding(vertical = 6.dp).fillMaxWidth().surface(theme.bg.overlay, theme.stroke.strong, Radius.card).padding(16.dp)) {
+        Text(words, Type.bodyM, theme.text.secondary, maxLines = 4)
+    }
+}
+
 @Composable
 private fun OfferRow(theme: Theme, s: Suggestion, best: Boolean, run: RunControl, onPick: (Suggestion) -> Unit) {
     Row(

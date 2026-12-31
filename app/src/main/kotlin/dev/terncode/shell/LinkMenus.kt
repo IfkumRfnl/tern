@@ -8,18 +8,21 @@ import android.content.Intent
 import android.net.Uri
 import dev.terncode.design.icons.Icons
 import dev.terncode.design.overlay.MenuItem
+import dev.terncode.feature.browser.Tunnel
 import dev.terncode.feature.files.Place
-import dev.terncode.feature.thread.view.AttachmentMark
 import dev.terncode.calls.text
+import dev.terncode.live.CopyNote
 import dev.terncode.live.FileLinks
 import dev.terncode.live.LinkPaths
 import dev.terncode.live.LinkPlaces
 import dev.terncode.live.SharedFiles
 import dev.terncode.live.ThreadLinks
 import dev.terncode.markdown.Target
+import dev.terncode.nav.Destination
 import java.io.File
 import java.net.URLDecoder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -73,7 +76,28 @@ internal fun openFound(app: AppModel, place: Place, path: String, line: Int, wri
         app.stack.push(FilesFeature.file(place, path, line))
         return
     }
-    app.scope.launch { app.stack.push(FilesFeature.file(place, FileLinks.find(backend.calls(place.environmentId), place.folder, path, written, places()), line)) }
+    val from = app.stack.top
+    app.scope.launch {
+        val slow = launch {
+            delay(SLOW_MILLIS)
+            app.overlays?.toast("Looking for ${path.substringAfterLast('/')}…")
+        }
+        val found = FileLinks.find(backend.calls(place.environmentId), place.folder, path, written, places())
+        slow.cancel()
+        // Who has gone on meanwhile is not taken away from there.
+        if (app.stack.top === from) app.stack.push(FilesFeature.file(place, found, line))
+    }
+}
+
+private const val SLOW_MILLIS = 800L
+
+/** `/workflows?env=…&run=…`, as T3's web app names one run (T3 packages/shared/src/workflowRunLinks.ts `parseWorkflowRunHref`). */
+internal fun workflowRun(href: String): Destination.At? {
+    if (!href.startsWith("/workflows?")) return null
+    val query = Uri.parse(href)
+    val environmentId = query.getQueryParameter("env")?.takeIf { it.isNotBlank() } ?: return null
+    val run = query.getQueryParameter("run")?.takeIf { it.isNotBlank() } ?: return null
+    return Destination.At(FeatureKey.Workflows, environmentId, run)
 }
 
 /** What a long press on a link of a reply offers. [open] does what a tap does. */
@@ -96,7 +120,7 @@ internal class LinkMenus(
                 MenuItem.Action("Copy link", Icons.Link) { copied(ThreadLinks.hosted(key)) },
             )
         }
-        if (isLoopback(href)) return listOf(
+        if (Tunnel.localOf(href) != null) return listOf(
             MenuItem.Action("Open on this device", Icons.Laptop) { open(target) },
             MenuItem.Action("Copy link", Icons.Link) { copied(href) },
         )
@@ -113,7 +137,9 @@ internal class LinkMenus(
             if (chip.fullPath != null) add(MenuItem.Action("Copy full path", Icons.Copy) { resolved(here, chip) { c -> c.fullPath?.let { copied(FileChip.clipboard(it, it)) } } })
             if (chip.relativePath != null) add(MenuItem.Action("Copy relative path", Icons.Copy) { resolved(here, chip) { c -> c.relativePath?.let { copied(FileChip.clipboard(it, c.fullPath)) } } })
             add(MenuItem.Action("Open in file viewer", Icons.File) { open(target) })
-            if (here != null && library != null) add(MenuItem.Action(library, Icons.Image) { fetched(here, chip) { save(it, type) } })
+            if (here != null && library != null) add(MenuItem.Action(library, Icons.Image) {
+                if (type.startsWith("video/")) saved(here, chip) else fetched(here, chip) { save(it) }
+            })
             if (here != null && type != null) add(MenuItem.Action(if (library != null) "Share" else "Save or share", Icons.Share) { fetched(here, chip) { share(it, type) } })
         }
     }
@@ -136,15 +162,18 @@ internal class LinkMenus(
         val backend = app.phone?.backend ?: return
         val path = chip.relativePath ?: chip.fullPath ?: return
         app.scope.launch {
-            val file = backend.files.fetch(place.environmentId, place.resource(path), chip.name, again = true)
-            if (file == null) app.overlays?.toast("The file did not come") else then(file)
+            app.overlays?.toast("Fetching the file…")
+            backend.staying { CopyNote.during(context, chip.name, null) { seen -> backend.files.fetch(place.environmentId, place.resource(path), chip.name, again = true, seen = seen) { app.overlays?.toast(it) } } }?.let { then(it) }
         }
     }
 
-    private suspend fun save(file: File, type: String) {
-        val isVideo = type.startsWith("video/")
-        val saved = withContext(Dispatchers.IO) { if (isVideo) saveVideo(context, file, AttachmentMark("", file.name, false)) else savePicture(context, file) }
-        app.overlays?.toast(if (saved) "Saved" else if (isVideo) "Could not save video" else "Could not save image")
+    private fun saved(place: Place, chip: FileChip) {
+        val path = chip.relativePath ?: chip.fullPath ?: return
+        app.scope.launch { saveVideo(app, context, place.environmentId, place.resource(path), chip.name) }
+    }
+
+    private suspend fun save(file: File) {
+        app.overlays?.toast(if (withContext(Dispatchers.IO) { savePicture(context, file) }) "Saved" else "Could not save image")
     }
 
     private fun share(file: File, type: String) = try {
@@ -152,7 +181,4 @@ internal class LinkMenus(
     } catch (_: ActivityNotFoundException) {
         app.overlays?.toast("Nothing on this phone opens that")
     }
-
-    private fun isLoopback(address: String): Boolean =
-        (address.startsWith("http://") || address.startsWith("https://")) && Uri.parse(address).host.let { it == "localhost" || it == "127.0.0.1" || it == "[::1]" }
 }

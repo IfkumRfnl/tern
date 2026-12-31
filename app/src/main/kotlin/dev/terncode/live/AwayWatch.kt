@@ -104,6 +104,7 @@ internal class AwayWatch(private val app: Context, private val backend: Backend,
         private const val NEEDS = "needs"
         private const val DONE = "done"
         const val WATCH = "watch"
+        const val COPY = "copy"
 
         fun mayPost(context: Context): Boolean =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -113,6 +114,7 @@ internal class AwayWatch(private val app: Context, private val backend: Backend,
                 NotificationChannel(NEEDS, "An agent needs you", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(DONE, "An agent has finished", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(WATCH, "Connected in the background", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) },
+                NotificationChannel(COPY, "Large files on their way", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
             ),
         )
 

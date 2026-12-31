@@ -62,6 +62,7 @@ import dev.terncode.feature.composer.request.rememberRequests
 import dev.terncode.feature.settings.tools.McpOutcome
 import dev.terncode.feature.settings.tools.McpTarget
 import dev.terncode.feature.settings.tools.mcpSignIn
+import dev.terncode.feature.browser.Tunnel
 import dev.terncode.feature.files.Place
 import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.feature.pulls.PullKey
@@ -265,7 +266,7 @@ private class ScreenHost(
     override fun share(text: String) = start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 
     /** The machine's own localhost is shown here: the phone has none of its pages. */
-    override fun openLink(address: String) = if (isLocal(address)) app.stack.push(BrowserFeature.local(to.environmentId, to.threadId, address)).let { } else native(address)?.let { app.stack.push(it) }?.let { } ?: openWebLink(app, address) { start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    override fun openLink(address: String) = Tunnel.localOf(address)?.let { app.stack.push(BrowserFeature.local(to.environmentId, to.threadId, it)) }?.let { } ?: native(address)?.let { app.stack.push(it) }?.let { } ?: openWebLink(app, address) { start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)) }
 
     /** A pull request or an issue is opened here. */
     private fun native(address: String): Destination? = app.phone?.backend?.let { WebLinks.destination(it, to.environmentId, thread.live?.projectId.orEmpty(), address) }
@@ -294,7 +295,7 @@ private class ScreenHost(
         app.overlays?.ask("Rename thread", "Title", "Rename", start = live.frame.value.title, about = "Leave it empty for a title that T3 makes up.", mayBeEmpty = true, done = live::rename)
     }
 
-    private val chips = MessageChips(app.overlays, ::copy, { path -> place()?.let { openFileAt(it, path) } }) { key ->
+    private val chips = MessageChips(app.overlays, ::copy, { path -> place()?.let { openFileAt(it, path) } }, ::openAttachment) { key ->
         app.stack.push(Destination.Thread(key.environmentId.ifEmpty { to.environmentId }, key.threadId))
     }
 
@@ -303,6 +304,10 @@ private class ScreenHost(
         val to = ThreadLinks.parse(target.href, to.environmentId)
         if (to != null) {
             app.stack.push(Destination.Thread(to.environmentId, to.threadId))
+            return
+        }
+        workflowRun(target.href)?.let {
+            app.stack.push(it)
             return
         }
         val place = place()
@@ -316,7 +321,11 @@ private class ScreenHost(
         }
     }
 
-    private val links = LinkMenus(app, context, to.environmentId, ::place, ::openMention, ::copy, ::places, ::diffOf)
+    private val links = LinkMenus(app, context, to.environmentId, ::place, ::follow, ::copy, ::places, ::diffOf)
+
+    /** What a tap on it does. */
+    private fun follow(target: Target) = if (WEB.containsMatchIn(target.href) && ThreadLinks.parse(target.href, to.environmentId) == null) openLink(target.href) else openMention(target)
+
     override fun linkMenu(target: Target) = links.of(target)
     var composer: dev.terncode.feature.composer.ComposerControl? = null
     override val cites: Boolean get() = composer != null
@@ -344,14 +353,12 @@ private class ScreenHost(
         val backend = app.phone?.backend ?: return later("Attachments")
         app.overlays?.toast("Fetching the file…")
         app.scope.launch {
-            val here = backend.files.attachment(to.environmentId, file.id, file.name)
-            if (here == null) app.overlays?.toast("The file did not come") else app.stack.push(FilesFeature.local(here))
+            val here = backend.staying { backend.files.attachment(to.environmentId, file.id, file.name) { app.overlays?.toast(it) } }
+            if (here != null) app.stack.push(FilesFeature.local(here))
         }
     }
 
     override fun picture(file: AttachmentMark, act: PictureAct) = pictureAct(app, context, to.environmentId, file, act)
-
-    private fun isLocal(address: String): Boolean = (address.startsWith("http://") || address.startsWith("https://")) && Uri.parse(address).host.let { it == "localhost" || it == "127.0.0.1" || it == "[::1]" }
 
     /** Where the thread works: its worktree, or its project's folder. */
     private fun place(): Place? = thread.live?.folder?.takeIf { it.isNotEmpty() }?.let { Place(to.environmentId, it, to.threadId) }
@@ -772,3 +779,6 @@ private class ScreenHost(
     /** The thread goes to what was sent. */
     override fun sent(message: OutgoingMessage) = thread.model.jump()
 }
+
+/** What leaves the app from a message: plain web and mail addresses. */
+private val WEB = Regex("^(https?://|mailto:)", RegexOption.IGNORE_CASE)

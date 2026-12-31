@@ -8,6 +8,7 @@ import dev.terncode.design.picture.SvgSize
 import dev.terncode.feature.thread.view.AttachmentMark
 import dev.terncode.feature.thread.view.Pictures
 import dev.terncode.feature.thread.view.VideoStream
+import dev.terncode.calls.RemoteFile
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -37,7 +38,7 @@ internal class PicturePorts(
     val on: (environmentId: String, missing: () -> Unit, work: (Machine) -> Unit) -> Unit,
     val fetch: suspend (environmentId: String, resource: JsonObject, into: File) -> Boolean = { _, _, _ -> false },
     val web: (url: String, into: File) -> Boolean = { url, into -> WebFetch.Web.into(url, into, WebFetch.MOST_MARKDOWN, plain = true, svg = true) },
-    val videos: VideoPorts = VideoPorts(File(folder.parentFile ?: folder, "videos"), fetch),
+    val videos: VideoPorts = VideoPorts(File(folder.parentFile ?: folder, "videos"), { _, _ -> RemoteFile.None }),
     /** The file of a message that has not gone yet, by the id it has on the phone ([AttachDesk]). */
     val own: (id: String) -> File? = { null },
     /** Until a picture that did not come may be asked for again: the machine is there, and nothing goes up to it. */
@@ -121,7 +122,7 @@ internal class PictureDesk(private val ports: PicturePorts) {
 
         override suspend fun video(video: AttachmentMark): File? = videos.file(environmentId, video, forge)
 
-        override fun stream(video: AttachmentMark): VideoStream? = videos.stream(video)
+        override fun stream(video: AttachmentMark): VideoStream? = videos.stream(environmentId, video, forge)
     }
 
     /**
@@ -142,8 +143,8 @@ internal class PictureDesk(private val ports: PicturePorts) {
         }
     }
 
-    /** All of a video of a message on the phone ([VideoDesk]), to be saved or shared, fetched when it is not there yet. */
-    suspend fun video(environmentId: String, video: AttachmentMark, forge: ForgePlace? = null): File? = videos.whole(environmentId, video, forge)
+    /** All of a video on the web on the phone ([VideoDesk]), to be saved or shared, fetched when it is not there yet. */
+    suspend fun webVideo(environmentId: String, video: AttachmentMark): File? = videos.whole(environmentId, video)
 
     /** The picture's file on the phone, fetched when it is not there yet; null when it does not come. For one on the web, which has no copy of the machine's. */
     suspend fun file(environmentId: String, picture: AttachmentMark, forge: ForgePlace? = null): File? {

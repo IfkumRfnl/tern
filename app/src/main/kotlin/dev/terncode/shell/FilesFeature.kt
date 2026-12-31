@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.terncode.design.tokens.Theme
 import dev.terncode.diff.ReviewComment
@@ -18,13 +19,17 @@ import dev.terncode.feature.files.FilesModel
 import dev.terncode.feature.files.FilesPage
 import dev.terncode.feature.files.Place
 import dev.terncode.feature.inbox.model.ThreadKey
-import dev.terncode.feature.thread.view.AttachmentMark
+import dev.terncode.feature.thread.ui.MediaPlace
+import dev.terncode.feature.thread.view.VideoStream
+import dev.terncode.live.AttachDesk
+import dev.terncode.live.CopyNote
 import dev.terncode.live.Drafts
 import dev.terncode.live.LinkPaths
 import dev.terncode.live.Picked
 import dev.terncode.live.SharedFiles
 import dev.terncode.live.ThreadLinks
 import dev.terncode.live.WebLinks
+import dev.terncode.live.WebStream
 import dev.terncode.nav.Destination
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +60,21 @@ internal class FilesFeature(private val app: AppModel) : Feature {
     override fun ScopeList(theme: Theme) = Unit
 
     private class Host(private val app: AppModel, private val place: Place, private val path: String, private val context: Context) : FileHost {
-        override suspend fun fetch(path: String, name: String): File? = app.phone?.backend?.files?.fetch(place.environmentId, place.resource(path), name, again = true)
+        override suspend fun fetch(path: String, name: String, most: Long?, aside: Boolean, failed: (String) -> Unit): File? {
+            val files = app.phone?.backend?.files ?: return null
+            if (!aside) return files.fetch(place.environmentId, place.resource(path), name, again = true, most, failed = failed)
+            return CopyNote.during(context, name, null) { seen -> files.fetch(place.environmentId, place.resource(path), name, again = true, most, seen, failed) }
+        }
+
+        /** As T3's WorkspaceFileVideoPreview: the player reads it from the machine, which nothing of it needs to leave before. */
+        override val player: (@Composable (Theme, String, File?, Boolean, Modifier) -> Unit) = { theme, path, file, isSound, modifier ->
+            val stream = remember(path, file) {
+                val backend = app.phone?.backend
+                if (file != null || backend == null) null
+                else VideoStream { WebStream.ofMachine(backend.calls(place.environmentId).file(place.resource(path)), { backend.calls(place.environmentId).name }) }
+            }
+            MediaPlace(theme, file, stream, isSound, modifier)
+        }
 
         override fun open(file: File) = start(Intent(Intent.ACTION_VIEW).setDataAndType(SharedFiles.uri(context, file), SharedFiles.typeOf(file.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 
@@ -100,11 +119,16 @@ internal class FilesFeature(private val app: AppModel) : Feature {
         /** T3 "Save image" / "Save video": into the phone's gallery. */
         override val save: ((File) -> Unit) = { file ->
             app.scope.launch {
-                val video = SharedFiles.typeOf(file.name).startsWith("video/")
-                val saved = withContext(Dispatchers.IO) { if (video) saveVideo(context, file, AttachmentMark("", file.name, false)) else savePicture(context, file) }
-                app.overlays?.toast(if (saved) "Saved" else if (video) "Could not save video" else "Could not save image")
+                if (SharedFiles.typeOf(file.name).startsWith("video/")) saveVideo(app, context, file)
+                else app.overlays?.toast(if (withContext(Dispatchers.IO) { savePicture(context, file) }) "Saved" else "Could not save image")
             }
         }
+
+        override fun saveVideo(path: String, name: String) {
+            app.scope.launch { saveVideo(app, context, place.environmentId, place.resource(path), name) }
+        }
+
+        override val mostAttached get() = AttachDesk.MOST_FILE
 
         override val pictures by lazy { FilePictures.of(app, place, path, fullPath(path), PictureSheet(app, context, place.environmentId)) }
 

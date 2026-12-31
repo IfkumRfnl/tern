@@ -1,5 +1,6 @@
 package dev.terncode.live
 
+import dev.terncode.calls.RemoteFile
 import dev.terncode.design.picture.SvgSize
 import java.io.File
 import java.io.IOException
@@ -71,7 +72,8 @@ internal class WebFetch(
                 val isSvg = type.startsWith("image/svg")
                 val isKind = when {
                     any -> true
-                    pdf -> type.startsWith(PDF)
+                    // Many servers name no type; what came is looked at. A page about the PDF is not one.
+                    pdf -> !type.startsWith("text/") && !type.startsWith("image/")
                     video -> isVideo(type)
                     else -> type.startsWith("image/") && (!isSvg || svg)
                 }
@@ -133,12 +135,7 @@ internal class WebFetch(
         private fun isVideo(type: String) = type.startsWith("video/") || type.startsWith(OCTETS)
 
         /** `bytes 100-199/1234`: where it begins, and of how many; -1 for what is not said. */
-        internal fun rangeOf(said: String?): Pair<Long, Long> {
-            val m = said?.let(RANGE::matchEntire) ?: return -1L to -1L
-            return (m.groupValues[1].toLongOrNull() ?: -1L) to (m.groupValues[2].toLongOrNull() ?: -1L)
-        }
-
-        private val RANGE = Regex("bytes (\\d+)-\\d*/(\\d+|\\*)")
+        internal fun rangeOf(said: String?): Pair<Long, Long> = RemoteFile.rangeOf(said)
 
         /** The real one. */
         val Web = WebFetch()
@@ -153,7 +150,7 @@ internal class WebFetch(
         val Types = WebFetch(get = { fetchOnce(it, "*/*", "bytes=0-0") })
 
         /** How large a PDF on the web may be. */
-        const val MOST_PDF = 50L shl 20
+        const val MOST_PDF = 200L shl 20
 
         /** How large a picture written in markdown may be: a screenshot. */
         const val MOST_MARKDOWN = 8L shl 20

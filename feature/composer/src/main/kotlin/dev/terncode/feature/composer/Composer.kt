@@ -109,8 +109,10 @@ fun Composer(theme: Theme, control: ComposerControl, modifier: Modifier = Modifi
 @Composable
 private fun OffersSlot(theme: Theme, control: ComposerControl) {
     val offers = control.offers
-    if (offers.isEmpty()) return
+    val trouble = control.offersTrouble
+    if (offers.isEmpty() && trouble == null) return
     BackHandler(control.active) { control.dismissOffers() }
+    if (trouble != null) return OffersNote(theme, trouble)
     Offers(theme, offers, control.run, control::accept)
 }
 

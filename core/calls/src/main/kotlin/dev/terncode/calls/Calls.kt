@@ -75,10 +75,13 @@ interface MachineCalls {
     suspend fun http(path: String, payload: JsonObject?, millis: Long = ANSWER_MILLIS): Answer
 
     /** Bytes that the machine takes over HTTP, such as a recording. */
-    suspend fun upload(path: String, file: File, type: String, headers: Map<String, String> = emptyMap(), millis: Long = 120_000): Answer
+    suspend fun upload(path: String, file: File, type: String, headers: Map<String, String> = emptyMap(), millis: Long = UPLOAD_MILLIS): Answer
 
-    /** A file of the machine's, named as `assets.createUrl` names them, into [into]. False when it did not come whole. */
+    /** A small file of the machine's, a picture or a page, named as `assets.createUrl` names them, into [into]. False when it did not come whole. */
     suspend fun fetch(resource: JsonObject, into: File): Boolean
+
+    /** One of any size, to be played or kept: nothing is asked before it is opened. */
+    fun file(resource: JsonObject): RemoteFile = RemoteFile.None
 
     /** A socket of its own to [path] (with a slash before it), open when [SideEvents.opened] comes. Null when the machine is not there. */
     suspend fun socket(path: String, query: Map<String, String>, events: SideEvents): MachineSocket? = null
@@ -92,6 +95,9 @@ interface MachineCalls {
     companion object {
         val NOTHING = JsonObject(emptyMap())
         const val ANSWER_MILLIS = 20_000L
+
+        /** A hundred megabytes over a slow line. A line that is gone ends it much sooner. */
+        const val UPLOAD_MILLIS = 1_800_000L
     }
 }
 

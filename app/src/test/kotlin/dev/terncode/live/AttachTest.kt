@@ -463,7 +463,7 @@ class AttachTest {
         rig.until("upload") { uploads.jobs.size == 1 }
         send(rig, c)
         rig.until("stored") { outbox.rows.isNotEmpty() }
-        rig.onSync { uploads.jobs[0].done(Uploaded.Refused) }
+        rig.onSync { uploads.jobs[0].done(Uploaded.Refused("Not accepted")) }
         rig.until("back") { c.state.value.thread.given?.draft?.text == "words" && c.state.value.thread.attachments.singleOrNull()?.name == "a.txt" }
         rig.until("not kept") { outbox.rows.isEmpty() }
         assertTrue(rig.played.sent.isEmpty())
@@ -480,7 +480,7 @@ class AttachTest {
         rig.settle()
         assertEquals(3, uploads.jobs.size)
         val (one, two, three) = uploads.jobs.toList()
-        rig.onSync { one.done(Uploaded.Failed); two.done(Uploaded.Refused); three.done(Uploaded.Done("up-3")) }
+        rig.onSync { one.done(Uploaded.Failed); two.done(Uploaded.Refused("Not accepted")); three.done(Uploaded.Done("up-3")) }
         rig.until("the fourth") { uploads.jobs.size == 4 }
         rig.until("said") { of(one.upload.name).let { it.problem == null && it.remoteId == null } && of(two.upload.name).problem == "Not accepted" }
         rig.onMain { c.dispatch(ComposerAction.RemoveAttachment(of(three.upload.name).id)) }

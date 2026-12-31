@@ -16,8 +16,8 @@ class Upload(val file: File, val name: String, val mime: String, val isImage: Bo
 sealed interface Uploaded {
     class Done(val attachmentId: String) : Uploaded
 
-    /** The machine does not want it: trying again is no use. */
-    data object Refused : Uploaded
+    /** The machine does not want it: trying again is no use. [why] in two or three words. */
+    data class Refused(val why: String) : Uploaded
 
     /** It did not work this time. */
     data object Failed : Uploaded

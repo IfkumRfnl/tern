@@ -10,8 +10,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -69,7 +67,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal fun LocalFile(theme: Theme, kind: FileKind, file: File, host: FileHost, modifier: Modifier, overlays: Overlays? = null, onEntry: (File) -> Unit = {}) {
     when (kind) {
         FileKind.Picture -> PictureFile(theme, file, modifier)
-        FileKind.Video, FileKind.Audio -> MediaFile(file, modifier)
+        FileKind.Video, FileKind.Audio -> host.player?.invoke(theme, file.name, file, kind == FileKind.Audio, modifier) ?: PageWords(theme, "This cannot be played here.", modifier)
         FileKind.Pdf -> PdfFile(theme, file, modifier)
         FileKind.Archive -> ArchiveFile(theme, file, modifier, overlays, onEntry)
         FileKind.Book -> BookFile(theme, file, modifier)
@@ -104,24 +102,6 @@ private fun PictureFile(theme: Theme, file: File, modifier: Modifier) {
         else -> PageWords(theme, "Loading…", modifier)
     }
 }
-
-@Composable
-private fun MediaFile(file: File, modifier: Modifier) = AndroidView(
-    factory = { context ->
-        VideoView(context).apply {
-            val controls = MediaController(context)
-            controls.setAnchorView(this)
-            setMediaController(controls)
-            setVideoPath(file.path)
-            setOnPreparedListener {
-                seekTo(1)
-                controls.show(0)
-            }
-            setOnErrorListener { _, _, _ -> true }
-        }
-    },
-    modifier, onRelease = { it.stopPlayback() },
-)
 
 /** One page of the document at a time is drawn: the renderer allows no more. */
 private class Pdf(file: File) : AutoCloseable {

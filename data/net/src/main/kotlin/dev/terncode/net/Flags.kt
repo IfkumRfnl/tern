@@ -20,7 +20,6 @@ internal object Flags {
     const val THREAD = "orchestration.subscribeThread"
     const val SHELL = "orchestration.subscribeShell"
     const val TURN_ITEM = "orchestration.getTurnItem"
-    const val THREAD_DIFF = "orchestration.getFullThreadDiff"
     const val OLDER_SETTLED = "orchestration.getOlderSettledThreads"
     const val CREATE_UPLOAD = "attachments.createUploadUrl"
     const val DELETE_UPLOAD = "attachments.delete"
@@ -51,11 +50,6 @@ internal object Flags {
     fun turnItem(threadId: String, itemId: String): String = buildJsonObject {
         put("threadId", threadId)
         put("itemId", itemId)
-    }.toString()
-
-    fun threadDiff(threadId: String, toTurn: Int): String = buildJsonObject {
-        put("threadId", threadId)
-        put("toTurnCount", toTurn)
     }.toString()
 
     fun createUpload(upload: Upload): String = buildJsonObject {

@@ -77,9 +77,17 @@ internal fun kindOf(name: String): FileKind = when (name.substringAfterLast('.',
     else -> FileKind.Code
 }
 
-/** What the page needs of the app. [fetch]: a copy on this phone, anew each time. */
+/** What the page needs of the app. */
 interface FileHost {
-    suspend fun fetch(path: String, name: String): File?
+    /**
+     * A copy on this phone, anew each time. [most]: its bytes, null for as many as there is room for. [aside]: nothing on the page
+     * shows that it is on its way. Null: it did not come, and [failed] says why.
+     */
+    suspend fun fetch(path: String, name: String, most: Long? = null, aside: Boolean = false, failed: (String) -> Unit = {}): File?
+
+    /** Plays a video or a sound ([isSound]) as it comes from the machine, however large it is; or its [file], when that is on this phone. */
+    val player: (@Composable (theme: Theme, path: String, file: File?, isSound: Boolean, modifier: Modifier) -> Unit)? get() = null
+
     fun open(file: File)
     fun share(file: File)
     fun copy(text: String)
@@ -97,6 +105,9 @@ interface FileHost {
     /** Puts the file into the message being written, as T3's "Add to chat"; null where there is none. */
     val attach: ((File) -> Unit)? get() = null
 
+    /** How large a file a message takes. */
+    val mostAttached: Long? get() = null
+
     /** The pictures and videos a markdown file shows, beside it in the workspace (T3 `FileMarkdownPreview`); null where none load. */
     val pictures: dev.terncode.feature.prose.ProsePictures? get() = null
 
@@ -110,6 +121,9 @@ interface FileHost {
 
     /** Into the phone's pictures or videos (T3 "Save image", "Save video"); null where it cannot. */
     val save: ((File) -> Unit)? get() = null
+
+    /** A video of the machine's into the phone's videos, as it comes. */
+    fun saveVideo(path: String, name: String) = Unit
 }
 
 internal sealed interface Read {
@@ -117,6 +131,9 @@ internal sealed interface Read {
     /** [size]: of the whole file, when the machine said it; [cut]: only its first part is here. */
     class Text(val text: String, val cut: Boolean, val size: Long = 0) : Read
     class Local(val file: File) : Read
+
+    /** A video or a sound of the machine's: its player reads it. */
+    data object Played : Read
     class Failed(val words: String) : Read
     data object Folder : Read
 }
@@ -141,7 +158,8 @@ fun FilePage(theme: Theme, calls: MachineCalls?, place: Place?, path: String, li
             local != null -> if (asText) readLocal(local) else Read.Local(local)
             calls == null || place == null -> Read.Failed("The machine is not there")
             asText -> readText(calls, place, path, name, host)
-            else -> host.fetch(path, name)?.let { Read.Local(it) } ?: Read.Failed("The file did not come from ${calls.name}")
+            (kind == FileKind.Video || kind == FileKind.Audio) && host.player != null -> Read.Played
+            else -> fetched(host, path, name)
         }
         // T3 ThreadFilesRouteScreen: a folder's path shows its entries, not a read error.
         if (next is Read.Failed && read !is Read.Text && read !is Read.Local && local == null && calls != null && isFolder(calls, host.fullPath(path))) next = Read.Folder
@@ -160,7 +178,7 @@ fun FilePage(theme: Theme, calls: MachineCalls?, place: Place?, path: String, li
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if (entry != null) Modifier.clearAndSetSemantics {} else Modifier).surface(theme.bg.base).windowInsetsPadding(WindowInsets.statusBars)) {
         TopBar(theme, name, line = { list.canScrollBackward }, onBack = onBack, end = {
-            IconButton(theme, Icons.Share, "Share") { scope.launch { shareIt(read, local, path, name, host) } }
+            IconButton(theme, Icons.Share, "Share") { scope.launch { shareIt(read, local, path, name, host, overlays) } }
             if (overlays != null) IconButton(theme, Icons.More, "More") { fileMenu(overlays, kind, read, local, path, name, host, scope) { round++ } }
         })
         if (host.attachment && local != null && local.path == path) {
@@ -175,6 +193,7 @@ fun FilePage(theme: Theme, calls: MachineCalls?, place: Place?, path: String, li
                 PageWords(theme, "This is a folder.")
                 dev.terncode.design.components.Button(theme, "Open folder", Modifier.fillMaxWidth()) { host.openFolder(path) }
             }
+            Read.Played -> key(round) { host.player?.invoke(theme, path, null, kind == FileKind.Audio, body) }
             is Read.Local -> key(r) { LocalFile(theme, kind, r.file, host, body, overlays) { entry = it } }
             is Read.Text -> {
                 if (r.cut) PageWords(theme, if (r.size in 1..FULL) "Preview limited to the first 1 MB. The whole file is on its way." else "Preview limited to the first 1 MB of a truncated file.")
@@ -211,9 +230,20 @@ fun FilePage(theme: Theme, calls: MachineCalls?, place: Place?, path: String, li
     }
 }
 
-private suspend fun shareIt(read: Read, local: File?, path: String, name: String, host: FileHost) {
-    val file = local ?: (read as? Read.Local)?.file ?: host.fetch(path, name)
+private suspend fun shareIt(read: Read, local: File?, path: String, name: String, host: FileHost, overlays: Overlays?) {
+    val file = local ?: (read as? Read.Local)?.file ?: brought(host, path, name, overlays)
     if (file != null) host.share(file) else if (read is Read.Text) host.copy(read.text)
+}
+
+/** For what was asked of it, and is not on this phone yet: that takes a while, or fails, and both are said. */
+private suspend fun brought(host: FileHost, path: String, name: String, overlays: Overlays?, most: Long? = null): File? {
+    overlays?.toast("Fetching the file…")
+    return host.fetch(path, name, most, aside = true) { overlays?.toast(it) }
+}
+
+private suspend fun fetched(host: FileHost, path: String, name: String): Read {
+    var why = "The file did not come"
+    return host.fetch(path, name) { why = it }?.let { Read.Local(it) } ?: Read.Failed(why)
 }
 
 private suspend fun readLocal(file: File): Read = withContext(Dispatchers.IO) {
@@ -264,14 +294,15 @@ private fun fileMenu(overlays: Overlays, kind: FileKind, read: Read, local: File
     // T3 ThreadFilesRouteScreen "Open in browser": the page, handed to a browser on this phone.
     if (kind == FileKind.Web && !name.endsWith(".svg", ignoreCase = true)) all += Choice(5, "Open in browser", icon = Icons.Globe)
     if (local == null) all += Choice(2, "Refresh", icon = Icons.Refresh)
-    fun file(then: (File) -> Unit) = scope.launch { (local ?: (read as? Read.Local)?.file ?: host.fetch(path, name))?.let(then) }
+    val here = local ?: (read as? Read.Local)?.file
+    fun file(most: Long? = null, then: (File) -> Unit) = scope.launch { (here ?: brought(host, path, name, overlays, most))?.let(then) }
     overlays.choose(name, all, find = false) { what ->
         when (what) {
             0 -> host.fullPath(path)?.let(host::copy)
-            1 -> file { f -> host.attach?.invoke(f) }
+            1 -> file(host.mostAttached) { f -> host.attach?.invoke(f) }
             3 -> relative?.let(host::copy)
-            4 -> file { f -> host.save?.invoke(f) }
-            5 -> file(host::open)
+            4 -> if (kind == FileKind.Video && here == null) host.saveVideo(path, name) else file { f -> host.save?.invoke(f) }
+            5 -> file { f -> host.open(f) }
             else -> again()
         }
     }

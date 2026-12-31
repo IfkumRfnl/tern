@@ -289,11 +289,9 @@ interface dev.terncode.sync.SyncTransport
     dev.terncode.sync.Cancellable subscribeShell(dev.terncode.sync.ShellSubscription, dev.terncode.sync.StreamSink)
     dev.terncode.sync.Cancellable subscribeThread(dev.terncode.sync.ThreadSubscription, dev.terncode.sync.StreamSink)
     void olderSettled(dev.terncode.sync.OlderCursor, int, kotlin.jvm.functions.Function1)
-    void threadDiff(java.lang.String, int, kotlin.jvm.functions.Function1)
     void turnItem(java.lang.String, java.lang.String, kotlin.jvm.functions.Function1)
 class dev.terncode.sync.SyncTransport$DefaultImpls
     static void olderSettled(dev.terncode.sync.SyncTransport, dev.terncode.sync.OlderCursor, int, kotlin.jvm.functions.Function1)
-    static void threadDiff(dev.terncode.sync.SyncTransport, java.lang.String, int, kotlin.jvm.functions.Function1)
 class dev.terncode.sync.ThreadDiff
     java.lang.String getDiff()
     java.util.List getRepositories()

@@ -16,6 +16,7 @@ import dev.terncode.feature.inbox.search.InboxSearch
 import dev.terncode.feature.pulls.AgentTasks
 import dev.terncode.feature.pulls.Pull
 import dev.terncode.feature.pulls.PullKey
+import dev.terncode.feature.pulls.said
 import dev.terncode.feature.inbox.search.SearchFilter
 import dev.terncode.feature.inbox.search.ThreadResult
 import kotlinx.coroutines.CoroutineScope
@@ -57,7 +58,7 @@ internal class MentionDesk(private val backend: Backend, private val tell: (Ment
                 val linked = linked(place)
                 tell(MentionHits(query, pullsFor = query, pulls = linkedFirst(emptyList(), linked, query)))
                 delay(PULL_WAIT_MILLIS)
-                tell(MentionHits(query, pullsFor = query, pulls = pulls(query, place, linked)))
+                tell(pulls(query, place, linked))
             }
             return
         }
@@ -108,11 +109,12 @@ internal class MentionDesk(private val backend: Backend, private val tell: (Ment
         RepositoryIdentity.of(backend.repositories[place.environmentId + "/" + place.projectId])?.displayName
 
     /** As T3's useComposerPullRequestSearch: all states, the first 200; a number is matched here, words are asked for. */
-    private suspend fun pulls(query: String, place: MentionPlace, linked: List<Suggestion.Pull>): List<Suggestion.Pull> {
+    private suspend fun pulls(query: String, place: MentionPlace, linked: List<Suggestion.Pull>): MentionHits {
         val repository = repository(place)
-        if (place.projectId.isEmpty() || repository == null) return linkedFirst(emptyList(), linked, query)
+        if (place.projectId.isEmpty() || repository == null) return MentionHits(query, pullsFor = query, pulls = linkedFirst(emptyList(), linked, query))
         val numeric = query.all { it.isDigit() }
-        val answer = backend.calls(place.environmentId).ask("pullRequests.list", buildJsonObject {
+        val calls = backend.calls(place.environmentId)
+        val answer = calls.ask("pullRequests.list", buildJsonObject {
             put("projectId", place.projectId)
             put("state", "all")
             put("limit", MOST_PULLS_ASKED)
@@ -120,7 +122,7 @@ internal class MentionDesk(private val backend: Backend, private val tell: (Ment
         }, PULL_MILLIS)
         val listed = answer.value.list("entries")
         // T3: a number the list does not hold is asked for by itself, so an old pull request is found too.
-        val exact = if (numeric) PullExact.ask(backend.calls(place.environmentId), place.projectId, repository, query, listed) else null
+        val exact = if (numeric) PullExact.ask(calls, place.projectId, repository, query, listed) else null
         val found = (listOfNotNull(exact) + listed).filter { it.words("projectId").ifEmpty { place.projectId } == place.projectId }.map { e ->
             val p = Suggestion.Pull(
                 e.int("number"), e.words("title"), e.words("url"), e.words("headBranch"), e.words("baseBranch"),
@@ -130,7 +132,8 @@ internal class MentionDesk(private val backend: Backend, private val tell: (Ment
             p
         }
         for (l in linked) if (pullJson[l.key] == null) pullJson[l.key] = place.environmentId to linkJson(l, place.projectId)
-        return pullMatches(found, query, repository, linked)
+        val trouble = said(answer, calls.name) ?: answer.value.list("errors").firstNotNullOfOrNull { e -> e.words("message").ifEmpty { null } }
+        return MentionHits(query, pullsFor = query, pulls = pullMatches(found, query, repository, linked), trouble = trouble)
     }
 
     /** A pick names its context record in the words, as T3's does; the record goes with the message only while they name it. */

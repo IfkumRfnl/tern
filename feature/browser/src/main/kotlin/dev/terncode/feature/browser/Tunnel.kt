@@ -146,6 +146,23 @@ class Tunnel(private val calls: MachineCalls, private val unasked: (Int) -> Unit
         private const val CONNECT = 12_000L
         private const val QUEUE = 1L shl 20
 
+        /**
+         * [address] when it is one of the machine's own pages, else null. A server that says it listens everywhere
+         * (`0.0.0.0`, `[::]`) is reached as `localhost`, as T3 has it.
+         */
+        fun localOf(address: String): String? {
+            val u = runCatching { java.net.URI(address) }.getOrNull() ?: return null
+            if (u.scheme?.lowercase() !in WEB) return null
+            val host = u.host?.lowercase() ?: return null
+            if (isLocal(host)) return address
+            if (host !in EVERYWHERE) return null
+            val at = address.indexOf(u.host, address.indexOf("//"))
+            return address.replaceRange(at, at + host.length, "localhost")
+        }
+
+        private val WEB = setOf("http", "https")
+        private val EVERYWHERE = setOf("0.0.0.0", "[::]", "[0:0:0:0:0:0:0:0]")
+
         fun isLocal(host: String) = host == "localhost" || host.endsWith(".localhost") || host == "127.0.0.1" || host == "[::1]" || host == "::1"
     }
 }

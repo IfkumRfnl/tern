@@ -49,6 +49,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -323,10 +325,11 @@ class IssuesModel(private val scope: CoroutineScope, private val machines: () ->
     /** Whether [s]'s machine lets this phone make an issue there. */
     fun mayCreate(s: IssueScope): Boolean = machines().any { it.environmentId == s.environmentId && it.grants.value.may("issues.create") }
 
-    /** Labels and people to choose from, of the places the list is about, those asked at once. */
+    /** Labels and people to choose from, of all the places the list is about, a few asked at once. */
     private suspend fun candidates(query: String): List<Candidates> = coroutineScope {
-        scopes.filter { (s, _) -> filter.project == null || filter.project == s.environmentId to s.projectId }.take(8).mapNotNull { (s, _) ->
-            machines().firstOrNull { it.environmentId == s.environmentId }?.let { async { it.candidates(s, query) } }
+        val turns = Semaphore(8)
+        scopes.filter { (s, _) -> filter.project == null || filter.project == s.environmentId to s.projectId }.mapNotNull { (s, _) ->
+            machines().firstOrNull { it.environmentId == s.environmentId }?.let { m -> async { turns.withPermit { m.candidates(s, query) } } }
         }.awaitAll()
     }
 

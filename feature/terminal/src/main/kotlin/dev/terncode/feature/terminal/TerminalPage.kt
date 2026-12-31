@@ -54,14 +54,17 @@ import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.Type
 import kotlinx.coroutines.delay
 
+/** Lines of the terminal [id], which the user knows as [label]. */
+class TerminalQuote(val id: String, val label: String, val text: String)
+
 /** What the page needs of the app. [textSize]: in sp, kept. */
 interface TerminalHost {
     val fonts: Pair<Typeface, Typeface>
     var textSize: Float
     fun copy(text: String)
 
-    /** Puts what a terminal shows into the thread's message; null where there is no thread. */
-    val quote: ((String) -> Unit)?
+    /** Puts what a terminal shows into the thread's message, and says why not; null where there is no thread. */
+    val quote: ((TerminalQuote) -> String?)?
 
     /** The project's scripts (T3 `resolveProjectScripts`), and its own folder for their environment. */
     val scripts: List<ScriptRun>
@@ -127,12 +130,8 @@ fun TerminalPage(theme: Theme, model: TerminalModel, overlays: Overlays, host: T
                     view?.let { host.copy(it.selected()) }
                     view?.selectNothing()
                 }
-                host.quote?.let { q ->
-                    Chip(theme, "Into the message", icon = Icons.Compose) {
-                        view?.let { q(it.selected()) }
-                        view?.selectNothing()
-                        overlays.toast("In the thread's message")
-                    }
+                if (host.quote != null) Chip(theme, "Into the message", icon = Icons.Compose) {
+                    if (quote(model, overlays, host, view?.selected())) view?.selectNothing()
                 }
             } else if (session?.watching != true) KeyRow(theme, ctrl, alt, {
                 ctrl = !ctrl
@@ -151,6 +150,15 @@ fun TerminalPage(theme: Theme, model: TerminalModel, overlays: Overlays, host: T
             }
         }
     }
+}
+
+/** Of the terminal that is open now. False: it stays selected. */
+private fun quote(model: TerminalModel, overlays: Overlays, host: TerminalHost, text: String?): Boolean {
+    val s = model.session ?: return false
+    val to = host.quote ?: return false
+    val trouble = to(TerminalQuote(s.id, model.all.firstOrNull { it.id == s.id }?.label.orEmpty().ifEmpty { "Terminal" }, text.orEmpty()))
+    overlays.toast(trouble ?: "In the thread's message")
+    return trouble == null
 }
 
 private sealed interface Pick {
@@ -184,10 +192,7 @@ private fun menu(model: TerminalModel, overlays: Overlays, host: TerminalHost, s
             Pick.Smaller -> size(sp - 1)
             Pick.Larger -> size(sp + 1)
             Pick.Copy -> view?.let { host.copy(it.visible()) }
-            Pick.Quote -> view?.let {
-                host.quote?.invoke(it.visible())
-                overlays.toast("In the thread's message")
-            }
+            Pick.Quote -> quote(model, overlays, host, view?.visible()).let { }
             Pick.Clear -> s.clear()
             Pick.Close -> overlays.confirm("Close this terminal?", "What runs in it is stopped, and its history is deleted.", "Close") { model.close(s, onBack) }
             is Pick.Run -> model.run(p.script, host.root)

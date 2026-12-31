@@ -118,13 +118,19 @@ class ComposerControl(
 
     /** The word whose popover was closed without picking; another word opens it again. */
     private var dismissed by mutableStateOf<Int?>(null)
-    internal val canSend: Boolean by derivedStateOf { editor.text.isNotBlank() || (answering == null && attachments.isNotEmpty()) }
+    internal val canSend: Boolean by derivedStateOf { editor.text.isNotBlank() || (answering == null && (attachments.isNotEmpty() || state.thread.context.isNotEmpty())) }
     internal val trigger: Trigger? by derivedStateOf {
         if (!focused || answering != null || editor.cursor < 0) null else menuTrigger(editor.text, editor.cursor)
     }
     internal val offers: List<Suggestion> by derivedStateOf {
         val t = trigger
         if (t == null || t.start == dismissed) emptyList() else suggestions(t, state)
+    }
+
+    /** Why nothing is offered for a `#` word, where that is not because there is nothing (T3 ComposerCommandPopover). */
+    internal val offersTrouble: String? by derivedStateOf {
+        val t = trigger
+        if (t == null || t.kind != TriggerKind.PullRequest || t.start == dismissed || offers.isNotEmpty()) null else state.suggest.hits?.takeIf { it.pullsFor == t.query }?.trouble
     }
 
     fun focus() {

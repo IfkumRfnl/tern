@@ -139,7 +139,25 @@ internal class Backend(private val ports: BackendPorts) {
     /** The user wants to be notified: the connections stay while the app is away ([AwayWatch]). */
     @Volatile
     var stays = false
-    private val isAwake: Boolean get() = isForeground || stays
+    private val isAwake: Boolean get() = isForeground || stays || keeping > 0
+
+    /** Files that come to be saved or shared. */
+    @Volatile
+    private var keeping = 0
+
+    /** The connections stay for [work], also when the user looks at something else meanwhile. Main thread. */
+    suspend fun <T> staying(work: suspend () -> T): T = withContext(Dispatchers.Main.immediate) {
+        keeping++
+        try {
+            work()
+        } finally {
+            keeping--
+            if (isToRest) rest()
+        }
+    }
+
+    @Volatile
+    private var isToRest = false
     private val front = kotlinx.coroutines.flow.MutableStateFlow(true)
 
     /** Somebody looks at the app. */
@@ -160,7 +178,7 @@ internal class Backend(private val ports: BackendPorts) {
     val words = KeptWords(File(ports.folder, "words"), ::isGone)
     internal val unsent = UnsentDesk(File(ports.folder, "unsent"), this)
     val choices = Choices(ports.folder, lane) { machines.mapValues { it.value.catalog } }
-    val pictures: PictureDesk = PictureDesk(PicturePorts(File(ports.folder, "pictures"), ::on, fetch = { env, resource, into -> calls(env).fetch(resource, into) }, own = { attachments.fileOf(it) }, again = { env -> calls(env).online.first { it }.also { attachments.quiet(env) } }))
+    val pictures: PictureDesk = PictureDesk(PicturePorts(File(ports.folder, "pictures"), ::on, fetch = { env, resource, into -> calls(env).fetch(resource, into) }, videos = VideoPorts(File(ports.folder, "videos"), { env, resource -> calls(env).file(resource) }, { env -> calls(env).name }), own = { attachments.fileOf(it) }, again = { env -> calls(env).online.first { it }.also { attachments.quiet(env) } }))
     val icons = ProjectIconDesk(File(ports.folder, "project-icons"), ::calls)
     private val toolIcons = ConcurrentHashMap<String, ToolIconDesk>()
     internal fun toolIcons(environmentId: String): ToolIconDesk = toolIcons.computeIfAbsent(environmentId) { ToolIconDesk(calls(it), pictures.of(it)) }
@@ -596,6 +614,7 @@ internal class Backend(private val ports: BackendPorts) {
 
     fun foreground() {
         isForeground = true
+        isToRest = false
         front.value = true
         if (isBroken) openAgain(0)
         val away = System.nanoTime() - leftAt
@@ -632,6 +651,7 @@ internal class Backend(private val ports: BackendPorts) {
 
     /** It has been in the background for a while: nothing is left open. */
     fun rest() {
+        isToRest = isAwake && !isForeground
         if (isAwake) return
         for (m in machines.values) m.post { if (!isAwake) m.stop() }
     }

@@ -42,6 +42,8 @@ import dev.terncode.design.tokens.Type
 import dev.terncode.design.tokens.edge
 import dev.terncode.feature.thread.view.AttachmentMark
 import dev.terncode.feature.thread.view.Pictures
+import dev.terncode.feature.thread.view.StreamSource
+import dev.terncode.feature.thread.view.VideoStream
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,7 +54,7 @@ private val VOICE = Regex("recording-\\d{13}(?:-(\\d{1,9})ms\\.m4a|\\.wav)")
 private enum class AudioStep { Idle, Fetching, Playing, Paused, Failed }
 
 /**
- * Play, Pause or Retry, the name and how long it is. The file is fetched at the first tap; the player goes with the row.
+ * Play, Pause or Retry, the name and how long it is. It is played as it comes, from the first tap on; the player goes with the row.
  * Somebody else's sound pauses it, and it pauses what is read aloud.
  */
 @Composable
@@ -60,6 +62,7 @@ internal fun AudioRow(theme: Theme, pictures: Pictures?, audio: AttachmentMark, 
     val scope = rememberCoroutineScope()
     var step by remember(audio) { mutableStateOf(AudioStep.Idle) }
     val player = remember(audio) { arrayOfNulls<MediaPlayer>(1) }
+    val bytes = remember(audio) { arrayOfNulls<VideoStream.Bytes>(1) }
     val voice = remember(audio) { VOICE.matchEntire(audio.name) }
     var length by remember(audio) { mutableIntStateOf(voice?.groupValues?.get(1)?.toIntOrNull() ?: 0) }
     var at by remember(audio) { mutableIntStateOf(0) }
@@ -73,10 +76,20 @@ internal fun AudioRow(theme: Theme, pictures: Pictures?, audio: AttachmentMark, 
         step = next
         sound?.abandonAudioFocusRequest(focus)
     }
+    fun release() {
+        // First what the player waits for, else its end waits too.
+        bytes[0]?.close()
+        bytes[0] = null
+        player[0]?.release()
+        player[0] = null
+    }
+    fun fail() {
+        release()
+        rest(AudioStep.Failed)
+    }
     DisposableEffect(audio) {
         onDispose {
-            player[0]?.release()
-            player[0] = null
+            release()
             sound?.abandonAudioFocusRequest(focus)
         }
     }
@@ -86,23 +99,22 @@ internal fun AudioRow(theme: Theme, pictures: Pictures?, audio: AttachmentMark, 
             delay(TICK_MS)
         }
     }
-    fun start(file: File) {
+    fun start(file: File?, stream: VideoStream?) {
         try {
-            val p = player[0] ?: MediaPlayer().also {
-                it.setDataSource(file.path)
-                it.setOnCompletionListener { at = 0; rest(AudioStep.Paused) }
-                it.setOnErrorListener { _, _, _ -> rest(AudioStep.Failed); true }
-                it.prepare()
+            val p = MediaPlayer().also { player[0] = it }
+            if (file != null) p.setDataSource(file.path) else p.setDataSource(StreamSource(checkNotNull(stream).open().also { bytes[0] = it }))
+            // To the player a line that is lost is the end of the sound.
+            p.setOnCompletionListener { if (bytes[0]?.trouble != null) fail() else { at = 0; rest(AudioStep.Paused) } }
+            p.setOnErrorListener { _, _, _ -> fail(); true }
+            p.setOnPreparedListener {
                 length = it.duration
-                player[0] = it
+                sound?.requestAudioFocus(focus)
+                it.start()
+                step = AudioStep.Playing
             }
-            sound?.requestAudioFocus(focus)
-            p.start()
-            step = AudioStep.Playing
+            p.prepareAsync()
         } catch (_: Exception) {
-            player[0]?.release()
-            player[0] = null
-            step = AudioStep.Failed
+            fail()
         }
     }
     val press: () -> Unit = {
@@ -112,8 +124,7 @@ internal fun AudioRow(theme: Theme, pictures: Pictures?, audio: AttachmentMark, 
             AudioStep.Paused -> player[0]?.let { sound?.requestAudioFocus(focus); it.start(); step = AudioStep.Playing }
             AudioStep.Idle, AudioStep.Failed -> {
                 step = AudioStep.Fetching
-                scope.launch { pictures?.video(audio)?.let(::start) ?: run { step = AudioStep.Failed } }
-                Unit
+                scope.launch { start(pictures?.video(audio), pictures?.stream(audio)) }
             }
         }
     }

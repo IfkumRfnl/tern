@@ -2,16 +2,28 @@ package dev.terncode.live
 
 import dev.terncode.calls.Answer
 import dev.terncode.calls.MachineCalls
+import dev.terncode.calls.FileRefused
 import dev.terncode.calls.MachineSocket
+import dev.terncode.calls.RemoteFile
 import dev.terncode.calls.SideEvents
 import dev.terncode.calls.Told
 import dev.terncode.calls.text
 import dev.terncode.calls.value
+import dev.terncode.net.FileAnswer
 import dev.terncode.net.HttpBody
 import dev.terncode.net.SocketCalls
 import dev.terncode.sync.Cancellable
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -21,11 +33,13 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.io.IOException
 
 /** The questions and streams of the features to one machine. One per machine and process. */
 internal class LiveCalls(private val backend: Backend, override val environmentId: String) : MachineCalls, MachineWatcher {
@@ -160,11 +174,27 @@ internal class LiveCalls(private val backend: Backend, override val environmentI
     private suspend fun over(millis: Long, send: (SocketCalls, (Answer) -> Unit) -> Cancellable): Answer {
         if (withTimeoutOrNull(WAIT_MILLIS) { isOnline.first { it } } == null) return Answer.None
         return withTimeoutOrNull(millis + WAIT_MILLIS) {
-            suspendCancellableCoroutine { waiting ->
-                backend.on(environmentId, { waiting.give(Answer.None) }) { machine ->
-                    val calls = machine.wires.calls ?: return@on waiting.give(Answer.None)
-                    val job = send(calls) { waiting.give(it) }
-                    waiting.invokeOnCancellation { machine.post { job.cancel() } }
+            coroutineScope {
+                val answer = async {
+                    suspendCancellableCoroutine { waiting ->
+                        backend.on(environmentId, { waiting.give(Answer.None) }) { machine ->
+                            val calls = machine.wires.calls ?: return@on waiting.give(Answer.None)
+                            val job = send(calls) { waiting.give(it) }
+                            waiting.invokeOnCancellation { machine.post { job.cancel() } }
+                        }
+                    }
+                }
+                // It may take half an hour, but not on a machine that has gone meanwhile.
+                val away = async {
+                    do isOnline.first { !it } while (withTimeoutOrNull(AWAY_MILLIS) { isOnline.first { it } } != null)
+                    Answer.None
+                }
+                select {
+                    answer.onAwait { it }
+                    away.onAwait { it }
+                }.also {
+                    answer.cancel()
+                    away.cancel()
                 }
             }
         } ?: Answer.None
@@ -185,6 +215,76 @@ internal class LiveCalls(private val backend: Backend, override val environmentI
                 }
             }
         } == true
+    }
+
+    override fun file(resource: JsonObject): RemoteFile = Remote(resource.toString())
+
+    /**
+     * One file, read on a player's thread or on one that writes it down, over whatever way the machine has at that moment. A
+     * line that is gone is waited for a while: the phone may just be going from one network to another.
+     */
+    private inner class Remote(private val resource: String) : RemoteFile {
+        private val life = SupervisorJob()
+
+        @Volatile
+        private var path: String? = null
+
+        /** What is read now: the one before it has ended. */
+        @Volatile
+        private var given: RemoteFile.Part? = null
+
+        override fun open(at: Long): RemoteFile.Part = try {
+            runBlocking(life) {
+                repeat(TRIES) { tried ->
+                    if (tried > 0) delay(PAUSE_MILLIS)
+                    if (withTimeoutOrNull(WAIT_MILLIS) { isOnline.first { it } } != null) when (val answer = once(at)) {
+                        is FileAnswer.Coming -> {
+                            path = answer.path
+                            given = answer.part
+                            return@runBlocking answer.part
+                        }
+                        FileAnswer.Refused -> throw FileRefused()
+                        FileAnswer.Failed -> Unit
+                    }
+                }
+                throw IOException("away")
+            }
+        } catch (_: CancellationException) {
+            given?.end()
+            throw IOException("closed")
+        }
+
+        private suspend fun once(at: Long): FileAnswer = suspendCancellableCoroutine { waiting ->
+            fun give(answer: FileAnswer) {
+                if (waiting.isActive) waiting.resume(answer) { _, late, _ -> late.end() } else answer.end()
+            }
+            backend.on(environmentId, { give(FileAnswer.Failed) }) { machine ->
+                val calls = machine.wires.calls
+                if (calls == null || !machine.isOnline || !waiting.isActive) return@on give(FileAnswer.Failed)
+                var asked: Cancellable? = null
+                lateinit var gone: () -> Unit
+                gone = {
+                    asking -= gone
+                    asked?.cancel()
+                    give(FileAnswer.Failed)
+                }
+                asking += gone
+                asked = calls.read(resource, path, at) {
+                    asking -= gone
+                    give(it)
+                }
+                waiting.invokeOnCancellation { machine.post { gone() } }
+            }
+        }
+
+        private fun FileAnswer.end() {
+            if (this is FileAnswer.Coming) part.end()
+        }
+
+        override fun close() {
+            life.cancel()
+            given?.let { part -> CoroutineScope(Dispatchers.IO).launch { part.end() } }
+        }
     }
 
     private fun CancellableContinuation<Answer>.give(answer: Answer) {
@@ -269,6 +369,15 @@ internal class LiveCalls(private val backend: Backend, override val environmentI
     private companion object {
         const val MARGIN_MILLIS = 30_000L
         const val WAIT_MILLIS = 8_000L
-        const val FETCH_MILLIS = 150_000L
+
+        /** Whoever has been gone for so long does not answer what was asked before. */
+        const val AWAY_MILLIS = 20_000L
+
+        /** Past the longest a small file may take ([SocketCalls.fetch]), which gives up by itself. */
+        const val FETCH_MILLIS = 660_000L
+
+        /** For a file that is read as it comes. */
+        const val TRIES = 3
+        const val PAUSE_MILLIS = 500L
     }
 }

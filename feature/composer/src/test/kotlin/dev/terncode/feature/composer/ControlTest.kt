@@ -130,6 +130,16 @@ class SendTest {
         assertEquals(listOf(SendMode.Steer, SendMode.Restart), rig.host.sent.map { it.mode })
     }
 
+    @Test fun `a chip alone is sent, but answers no question`() {
+        val rig = Rig { it.copy(thread = it.thread.copy(context = listOf(dev.terncode.feature.composer.model.ContextChip("c", "Terminal 1")))) }
+        assertTrue(rig.composer.canSend)
+        rig.composer.answer("A question", "") { true }
+        assertFalse(rig.composer.canSend)
+        rig.composer.leaveAnswer()
+        rig.composer.send()
+        assertEquals(1, rig.host.sent.size)
+    }
+
     @Test fun `without a run a long touch on send has nothing to offer`() {
         val idle = Rig()
         idle.type("a")
