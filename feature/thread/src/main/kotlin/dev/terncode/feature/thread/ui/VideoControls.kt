@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -79,7 +80,12 @@ internal fun VideoSurface(theme: Theme, player: VideoPlayer, modifier: Modifier,
             controls = false
         }
     }
-    Box(modifier.background(Color.Black).pointerInput(player) { detectTapGestures { controls = stay || !controls } }, Alignment.Center) {
+    // While they are hidden a screen reader has nothing else to press.
+    val said = if (controls) Modifier else Modifier.semantics {
+        contentDescription = "Video"
+        onClick("Show the controls") { true.also { controls = true } }
+    }
+    Box(modifier.background(Color.Black).pointerInput(player) { detectTapGestures { controls = stay || !controls } }.then(said), Alignment.Center) {
         val ratio = if (player.width > 0 && player.height > 0) player.width.toFloat() / player.height else 16f / 9f
         AndroidView({ TextureView(it).apply { surfaceTextureListener = player } }, Modifier.aspectRatio(ratio))
         when (player.state) {
