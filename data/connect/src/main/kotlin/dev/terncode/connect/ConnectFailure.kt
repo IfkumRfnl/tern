@@ -53,7 +53,18 @@ class ConnectFailure(
     /** The service itself said no, by name: it issued nothing. Every other failure leaves that open. */
     val refused: Boolean get() = status != null && status in 400..499 && code !in UNNAMED
 
+    /**
+     * T3 Connect decided nothing: it did not answer or failed itself. Not so when it names the machine as what failed. (T3
+     * `isRelayOutage`, managedRelay.ts at d162d2b47b.)
+     */
+    val isRelayOutage: Boolean get() = step in RELAY && (if (status == null) code.startsWith("network_") || code == WAIT_FIRST else status >= 500 && code !in OF_THE_MACHINE)
+
+    /** T3 Connect says that this sign-in or this machine's link does not count any more (T3 `isRelayRefusal`). */
+    val isRelayRefusal: Boolean get() = step in RELAY && (code == "auth_invalid" || reason == "environment_link_not_found" || (status == 401 || status == 403) && code in setOf(NO_CODE, SafeName.UNRECOGNISED))
+
     companion object {
+        private val RELAY = setOf("exchange", "connect")
+        private val OF_THE_MACHINE = setOf("environment_endpoint_unavailable", "environment_endpoint_timed_out", "environment_link_failed")
         const val APPROVAL_PENDING = "connect_approval_pending"
         const val NOT_THE_SERVICE = "not_the_service"
         const val INCOMPLETE = "incomplete_answer"

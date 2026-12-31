@@ -1,8 +1,12 @@
+// Renewal at the machine while T3 Connect is out follows T3 Code packages/client-runtime/src/authorization/service.ts
+// (issueDpopToken, renewAtHost, expireRejectedToken) at d162d2b47b (MIT, see NOTICE).
 package dev.terncode.account
 
 import dev.terncode.connect.ConnectFailure
 import dev.terncode.connect.JwtPeek
 import dev.terncode.connect.MachineClient
+import dev.terncode.connect.MachineToken
+import dev.terncode.connect.ProvenMachine
 import dev.terncode.connect.RelayClient
 import dev.terncode.connect.RelayMachine
 import dev.terncode.connect.Secret
@@ -12,6 +16,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -84,7 +89,7 @@ class T3Account internal constructor(val id: String, private val ports: AccountP
 
     /** One request for each machine, however many ask. [isOver]: the caller does not want it any more, and is let go; the request goes on for the next. */
     /** [proven]: an address whose machine has just said who it is; it is not asked again. */
-    fun machineToken(machine: RelayMachine, proven: (HttpUrl) -> Boolean = { false }, isOver: () -> Boolean = { false }): MachineAccess {
+    fun machineToken(machine: RelayMachine, proven: (HttpUrl) -> ProvenMachine? = { null }, isOver: () -> Boolean = { false }): MachineAccess {
         signedIn()
         kept(machine)?.let { return it }
         pauses[machine.id]?.let { if (it.until > ports.nowMillis()) throw it.failure }
@@ -120,15 +125,18 @@ class T3Account internal constructor(val id: String, private val ports: AccountP
         pauses.remove(environmentId)
     }
 
-    /** The machine no longer takes [token]. One that came since stays. */
-    fun forget(environmentId: String, token: Secret) {
-        val old = tokens[environmentId] ?: stored(environmentId) ?: return
-        if (old.token != token) return
-        tokens.remove(environmentId, old)
-        vault.write(id, Keys.machine(environmentId), null)
+    /**
+     * The machine no longer takes [token]. It is not used again, but stays as one that is over: with it the machine is asked
+     * for the next while T3 Connect is out. One that came since stays.
+     */
+    fun forget(environmentId: String, token: Secret) = synchronized(keeping) {
+        val old = last(environmentId)
+        if (old != null && old.token == token && old.expiresAtMillis > 0) put(environmentId, MachineAccess(old.token, old.base, 0))
+        // Signed out meanwhile: nothing outlives that.
+        if (isOut) over()
     }
 
-    private fun fetch(machine: RelayMachine, proven: (HttpUrl) -> Boolean): MachineAccess = try {
+    private fun fetch(machine: RelayMachine, proven: (HttpUrl) -> ProvenMachine?): MachineAccess = try {
         fetchNow(machine, proven).also { pauses.remove(machine.id) }
     } catch (e: ConnectFailure) {
         if (e.isApprovalPending || e.refused) {
@@ -138,27 +146,100 @@ class T3Account internal constructor(val id: String, private val ports: AccountP
         throw e
     }
 
-    private fun fetchNow(machine: RelayMachine, proven: (HttpUrl) -> Boolean): MachineAccess {
+    /** From T3 Connect, or from the machine when T3 Connect gives no answer. */
+    private fun fetchNow(machine: RelayMachine, proven: (HttpUrl) -> ProvenMachine?): MachineAccess {
+        val approved = last(machine.id)?.takeIf { it.base == machine.httpBase } ?: return fromRelay(machine, proven) { }
+        val hasGranted = AtomicBoolean()
+        val relay = FutureTask { fromRelay(machine, proven) { hasGranted.set(true) } }
+        Thread(relay, "tern-connect").apply { isDaemon = true }.start()
+        var hasAsked = false
+        try {
+            return relay.get(ports.relayPatienceMillis, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            // Once T3 Connect has let the phone in, the rest is up to the machine, however long it takes.
+            hasAsked = !hasGranted.get()
+            if (hasAsked) atMachine(machine, approved)?.let { return it }
+        } catch (_: ExecutionException) {
+            // Looked at below.
+        }
+        try {
+            return relay.get()
+        } catch (e: ExecutionException) {
+            val why = e.cause as? ConnectFailure ?: throw e.cause ?: e
+            // An outage that follows a refusal must not bring the earlier approval back.
+            if (why.isRelayRefusal) synchronized(keeping) { if (last(machine.id)?.token == approved.token) put(machine.id, null) }
+            else if (why.isRelayOutage && !hasAsked) atMachine(machine, approved)?.let { return it }
+            signedIn()
+            throw why
+        }
+    }
+
+    /**
+     * Only over the tunnel, which is always HTTPS and does not need T3 Connect's own servers. The machine looks for itself
+     * whether T3 Connect is out, and lets a phone in for a day at most. Null when it does not.
+     */
+    private fun atMachine(machine: RelayMachine, approved: MachineAccess): MachineAccess? = try {
+        ports.http.policy.allow(approved.base)
+        val client = MachineClient(ports.http, ports.proofs, approved.base)
+        val isSafe = approved.base.isHttps || ports.config.isLoopback
+        val says = if (isSafe) client.descriptor() else null
+        val proof = if (says?.id == machine.id && says.renewsConnect) signInProof() else null
+        signedIn()
+        proof?.let { keep(machine.id, accessOf(client.renewConnect(approved.token, it), approved.base), approved) }
+    } catch (_: ConnectFailure) {
+        // T3 Connect's outage is what the user can wait out, so that is what is told.
+        null
+    }
+
+    private fun signInProof(): Secret? = synchronized(lock) { vault.read(id, Keys.SESSION)?.let { clerk.signInProof(it.reveal()) } }
+
+    private fun fromRelay(machine: RelayMachine, proven: (HttpUrl) -> ProvenMachine?, onGrant: () -> Unit): MachineAccess {
         ports.http.policy.allow(ports.config.relayUrl)
         val grant = renewing("exchange") { relay.connect(machine, ports.deviceId, ::sessionToken) }
+        onGrant()
         signedIn()
         ports.http.policy.allow(grant.httpBase)
         val client = MachineClient(ports.http, ports.proofs, grant.httpBase)
         // Whoever answers there has to be the machine before it sees the credential.
-        if (!proven(grant.httpBase) && client.descriptor().id != machine.id) throw ConnectFailure("descriptor", null, "unexpected_answer", "other_machine")
-        val issued = client.exchange(grant.credential)
+        val says = proven(grant.httpBase) ?: client.descriptor().let {
+            if (it.id != machine.id) throw ConnectFailure("descriptor", null, "unexpected_answer", "other_machine")
+            ProvenMachine(it.renewsConnect)
+        }
+        val signIn = if (says.renewsConnect) vault.read(id, Keys.SESSION)?.reveal() else null
+        return checkNotNull(keep(machine.id, accessOf(client.exchange(grant.credential, signIn = signIn), grant.httpBase)))
+    }
+
+    private fun accessOf(issued: MachineToken, base: HttpUrl): MachineAccess {
         val lifetime = issued.expiresInSeconds.coerceIn(0, HOUR) * 1000
-        val access = MachineAccess(issued.token, grant.httpBase, ports.nowMillis() + lifetime - minOf(EARLY, lifetime / 4))
+        return MachineAccess(issued.token, base, ports.nowMillis() + lifetime - minOf(EARLY, lifetime / 4))
+    }
+
+    /** Of what is kept of machines, here and in the vault. */
+    private val keeping = Any()
+
+    /** [instead]: only in its place. When T3 Connect was heard meanwhile, that counts: null, or the token it gave. */
+    private fun keep(machineId: String, access: MachineAccess, instead: MachineAccess? = null): MachineAccess? {
         signedIn()
-        tokens[machine.id] = access
-        vault.write(id, Keys.machine(machine.id), Secret("${access.expiresAtMillis} ${access.base} ${access.token.reveal()}"))
+        val kept = synchronized(keeping) {
+            val now = if (instead == null) null else last(machineId)
+            if (instead != null && now?.token != instead.token) now?.takeIf { it.expiresAtMillis > ports.nowMillis() }
+            else access.also { put(machineId, it) }
+        }
         // Signed out meanwhile: what was just written must not outlive that.
         if (isOut) {
             over()
             throw signedOut()
         }
-        return access
+        return kept
     }
+
+    private fun put(machineId: String, access: MachineAccess?) {
+        if (access == null) tokens.remove(machineId) else tokens[machineId] = access
+        vault.write(id, Keys.machine(machineId), access?.let { Secret("${it.expiresAtMillis} ${it.base} ${it.token.reveal()}") })
+    }
+
+    /** Also one that is over. */
+    private fun last(machineId: String): MachineAccess? = tokens[machineId] ?: stored(machineId)
 
     private fun kept(machine: RelayMachine): MachineAccess? {
         if (tokens[machine.id] == null) stored(machine.id)?.let {

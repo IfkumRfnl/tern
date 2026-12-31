@@ -4,6 +4,7 @@ import dev.terncode.connect.ConnectFailure
 import dev.terncode.sync.Cancellable
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -62,13 +63,35 @@ internal class HttpAnswer(val status: Int, val body: String, private val respons
 
 /** Blocking requests of one step each, with bounded answers. Failures carry a name and a status, never a body or an address. */
 internal class MachineHttp(private val engine: NetEngine) {
-    /** [socket]: by the kind of connection a socket upgrades, which it can take over then. */
-    fun send(step: String, request: Request, limits: Limits, cancelling: Cancelling?, socket: Boolean = false, fresh: Boolean = false): HttpAnswer {
-        val patient = limits.on(request)
-        val call = if (fresh) engine.freshCall(patient, limits.millis) else if (socket) engine.socketCall(patient, limits.millis) else engine.call(patient, limits.millis)
+    /**
+     * [socket]: by the kind of connection a socket upgrades, which it can take over then. [again]: the same request for a second
+     * try, with a proof of its own, since a machine takes each only once.
+     */
+    fun send(step: String, request: Request, limits: Limits, cancelling: Cancelling?, socket: Boolean = false, fresh: Boolean = false, again: () -> Request = { request }): HttpAnswer {
+        if (!socket && !fresh && engine.isQuiet(request.url)) {
+            // It may be gone. What only reads tries it for a moment, since a new connection costs round trips. The rest is not
+            // sent twice, so it goes over a new one.
+            if (request.method == "GET") try {
+                return once(step, limits.on(request, WARY), limits, cancelling, socket = false, fresh = false)
+            } catch (e: ConnectFailure) {
+                if (e.code != "network_timeout" || cancelling?.isCancelled == true) throw e
+            }
+            engine.dropIdle()
+            if (request.method == "GET") return once(step, limits.on(again()), limits, cancelling, socket = false, fresh = false)
+        }
+        return once(step, limits.on(request), limits, cancelling, socket, fresh)
+    }
+
+    private fun once(step: String, request: Request, limits: Limits, cancelling: Cancelling?, socket: Boolean, fresh: Boolean): HttpAnswer {
+        val call = if (fresh) engine.freshCall(request, limits.millis) else if (socket) engine.socketCall(request, limits.millis) else engine.call(request, limits.millis)
         if (cancelling != null && !cancelling.take(call)) throw ConnectFailure(step, null, "cancelled")
         val answer = try {
-            call.execute().use { response -> HttpAnswer(response.code, read(step, response, limits.bytes), response) }
+            call.execute().use { response ->
+                engine.answered(request.url)
+                // It lives: what follows may take the time it always may.
+                if (request.tag(Silence::class.java) === WARY) response.body.source().timeout().timeout(limits.silence?.read?.toLong() ?: NetEngine.READ_SECONDS, TimeUnit.SECONDS)
+                HttpAnswer(response.code, read(step, response, limits.bytes), response)
+            }
         } catch (e: IOException) {
             throw ConnectFailure.network(step, e)
         } catch (_: OutOfMemoryError) {
@@ -80,10 +103,12 @@ internal class MachineHttp(private val engine: NetEngine) {
 
     /** Into a file; false for an answer that is not OK, not whole or too large. */
     fun download(step: String, request: Request, limits: Limits, into: File, cancelling: Cancelling): Boolean {
+        if (engine.isQuiet(request.url)) engine.dropIdle()
         val call = engine.call(limits.on(request), limits.millis)
         if (!cancelling.take(call)) return false
         try {
             return call.execute().use { response ->
+                engine.answered(request.url)
                 if (!response.isSuccessful) return false
                 val source = response.body.source()
                 var bytes = 0L
@@ -111,14 +136,16 @@ internal class MachineHttp(private val engine: NetEngine) {
     }
 
     /** [millis] for all of it. [silence]: how long nothing may move, where that is not the engine's own limit. */
-    class Limits(val millis: Long, val bytes: Long, private val silence: Silence? = null) {
-        fun on(request: Request): Request = if (silence == null) request else request.newBuilder().tag(Silence::class.java, silence).build()
+    class Limits(val millis: Long, val bytes: Long, internal val silence: Silence? = null) {
+        fun on(request: Request, silence: Silence? = this.silence): Request = if (silence == null) request else request.newBuilder().tag(Silence::class.java, silence).build()
     }
 
     /** Seconds without a byte: [read] of the answer, [write] of what is sent. */
     class Silence(val read: Int, val write: Int = read)
 
     companion object {
+        /** For a connection that may be gone. */
+        private val WARY = Silence(3)
         val SMALL = Limits(10_000, 1L shl 20)
 
         /**

@@ -70,6 +70,10 @@ class ThreadModel(val source: ThreadSource) {
         private set
     internal var queue: List<Queued> by mutableStateOf(emptyList())
         private set
+
+    /** Message [id] still waits for the run to end. */
+    fun isQueued(id: String): Boolean = queue.any { it.id == id }
+
     internal var earlier: Earlier by mutableStateOf(Earlier())
         private set
     internal var phase: ViewPhase by mutableStateOf(ViewPhase.Empty)

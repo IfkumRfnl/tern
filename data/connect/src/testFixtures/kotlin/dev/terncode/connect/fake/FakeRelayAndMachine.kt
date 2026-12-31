@@ -85,7 +85,7 @@ class FakeMachine(val id: String = "env-synthetic-1") : MiniServer() {
     private val credentials = ConcurrentHashMap<String, String>()
 
     /** A row in T3's session list. A renewal gives another token of the same session; the older ones still renew it. */
-    class Session(val key: String, val scope: String, val renews: Boolean) {
+    class Session(val key: String, val scope: String, val renews: Boolean, val signIn: String? = null) {
         @Volatile var revoked = false
     }
 
@@ -102,6 +102,11 @@ class FakeMachine(val id: String = "env-synthetic-1") : MiniServer() {
     var tunnelHostname: String? = "synthetic-tunnel-host.example.invalid"
     var tokenType = "DPoP"
     var lifetime = 3600L
+    /** `connectSessionRenewal`: the sign-in a plain Clerk token stands for, if it is live. Null: a machine that does not know it. */
+    var renewsConnect: ((String) -> String?)? = null
+
+    /** What this machine finds when it asks T3 Connect for itself. */
+    var findsRelayOut = false
     var directEndpoints = """{"kind":"lan","httpBaseUrl":"http://192.168.77.5:3773"},{"kind":"tailnet","httpBaseUrl":"https://synthetic-pc.tailnet.ts.net"}"""
     var revoked = false
         set(value) { field = value; if (value) sessions.forEach { it.revoked = true } }
@@ -117,7 +122,7 @@ class FakeMachine(val id: String = "env-synthetic-1") : MiniServer() {
     fun pairingCode(): String = "PAIR${UUID.randomUUID().toString().take(8).uppercase()}".also { credentials[it] = ""; issued.add(it) }
 
     private fun answer(r: Seen): Answer = when (r.path) {
-        "/.well-known/t3/environment" -> Answer(200, """{"environmentId":"$reportedId","label":"Synthetic PC","serverVersion":"0.1.14-fake","orchestrationProtocolVersion":2,"capabilities":{"accessTokenRenewal":true}}""")
+        "/.well-known/t3/environment" -> Answer(200, """{"environmentId":"$reportedId","label":"Synthetic PC","serverVersion":"0.1.14-fake","orchestrationProtocolVersion":2,"capabilities":{"accessTokenRenewal":true,"connectSessionRenewal":${renewsConnect != null}}}""")
         "/oauth/token" -> token(r)
         // Like T3, this one answers 200 whether the token is good or not.
         "/api/auth/session" -> Answer(200, """{"authenticated":${authorized(r) { Answer(200, "") }.status == 200},"auth":{"policy":"loopback-browser","bootstrapMethods":["one-time-token"]},"sessionMethod":"dpop-access-token"}""")
@@ -133,6 +138,10 @@ class FakeMachine(val id: String = "env-synthetic-1") : MiniServer() {
         val subject = r.form["subject_token"].orEmpty()
         if (r.form["subject_token_type"] == ACCESS) {
             val session = tokens[subject]?.session
+            r.form["account_token"]?.let { live ->
+                val mayRenew = session != null && !session.revoked && session.key == proof.thumbprint && session.signIn != null && findsRelayOut
+                return if (mayRenew && renewsConnect?.invoke(live) == session!!.signIn) issue(Session(session.key, session.scope, false, session.signIn).also { sessions.add(it) }) else invalid("invalid_credential")
+            }
             if (session == null || session.revoked || session.key != proof.thumbprint || !session.renews || r.form["scope"] != null) return invalid("invalid_credential")
             return issue(session)
         }
@@ -141,7 +150,7 @@ class FakeMachine(val id: String = "env-synthetic-1") : MiniServer() {
         if (bound != "" && approvalRequired) return Answer(403, """{"_tag":"EnvironmentConnectApprovalPendingError","code":"connect_approval_pending","traceId":"$TRACE"}""")
         credentials.remove(subject)
         val scope = r.form["scope"] ?: "orchestration:read orchestration:operate access:read access:write relay:read"
-        return issue(Session(proof.thumbprint, scope, bound == "").also { it.revoked = revoked; sessions.add(it) })
+        return issue(Session(proof.thumbprint, scope, bound == "", r.form["account_session"]).also { it.revoked = revoked; sessions.add(it) })
     }
 
     private fun issue(session: Session): Answer {

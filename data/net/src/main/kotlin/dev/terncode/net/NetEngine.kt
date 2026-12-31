@@ -5,6 +5,7 @@ import dev.terncode.connect.ServerClock
 import java.io.Closeable
 import java.io.IOException
 import java.net.Proxy
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
@@ -116,6 +117,22 @@ class NetEngine(val identity: ClientIdentity, val clock: ServerClock = ServerClo
         if (built.isInitialized()) secure.connectionPool.evictAll()
     }
 
+    /** By host and port, when it last answered. */
+    private val answered = ConcurrentHashMap<String, Long>()
+
+    internal fun answered(url: HttpUrl) {
+        answered["${url.host}:${url.port}"] = System.nanoTime()
+    }
+
+    /**
+     * It has not answered for a while, and connections of then are still kept: OkHttp does so for five minutes and does not
+     * notice when the network drops one without a word (T3 liveFetch.ts, 10004e982c).
+     */
+    internal fun isQuiet(url: HttpUrl): Boolean = answered["${url.host}:${url.port}"]?.let { System.nanoTime() - it > quietMillis * 1_000_000 } == true && secure.connectionPool.idleConnectionCount() > 0
+
+    /** Tests make it short. */
+    internal var quietMillis = 20_000L
+
     /** False when the engine is closed. */
     fun io(task: () -> Unit): Boolean = try {
         io.execute(task)
@@ -160,12 +177,12 @@ class NetEngine(val identity: ClientIdentity, val clock: ServerClock = ServerClo
         }
     }
 
-    private companion object {
-        const val IO_THREADS = 32
-        const val DECODE_THREADS = 2
-        const val TRANSFERS = 4
-        const val IDLE_SECONDS = 5L
-        const val CONNECT_SECONDS = 10L
+    internal companion object {
+        private const val IO_THREADS = 32
+        private const val DECODE_THREADS = 2
+        private const val TRANSFERS = 4
+        private const val IDLE_SECONDS = 5L
+        private const val CONNECT_SECONDS = 10L
         const val READ_SECONDS = 20L
     }
 }

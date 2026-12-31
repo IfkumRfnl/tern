@@ -13,7 +13,13 @@ class MachineDescriptor(json: JsonObject) {
     val protocol: Long? = json.number("orchestrationProtocolVersion")
     val serverVersion: String = json.string("serverVersion")?.takeIf { it.matches(Regex("[0-9A-Za-z.+-]{1,40}")) } ?: SafeName.UNRECOGNISED
     val renews: Boolean = json.obj("capabilities")?.flag("accessTokenRenewal") == true
+
+    /** While T3 Connect is out, the machine itself gives a T3 Connect session its next token (T3 d162d2b47b). */
+    val renewsConnect: Boolean = json.obj("capabilities")?.flag("connectSessionRenewal") == true
 }
+
+/** What a machine said of itself a moment ago: [MachineDescriptor.renewsConnect]. */
+class ProvenMachine(val renewsConnect: Boolean)
 
 class MachineToken(val token: Secret, val type: String, val scopes: List<String>, val expiresInSeconds: Long)
 
@@ -38,12 +44,18 @@ class MachineClient(private val http: ConnectHttp, private val proofs: DpopProof
         return MachineDescriptor(http.send(step, Request.Builder().url(url("/.well-known/t3/environment")).build()).orThrow(step).json(step))
     }
 
-    /** Spends a one-time credential. [scopes] null asks for everything the credential grants, as the official client does. */
-    fun exchange(credential: Secret, scopes: List<String>? = null): MachineToken =
-        token("machine token", credential, "urn:t3:params:oauth:token-type:environment-bootstrap", scopes)
+    /**
+     * Spends a one-time credential. [scopes] null asks for everything the credential grants, as the official client does.
+     * [signIn]: the account's sign-in on this phone, which alone can renew the session while T3 Connect is out.
+     */
+    fun exchange(credential: Secret, scopes: List<String>? = null, signIn: String? = null): MachineToken =
+        token("machine token", credential, "urn:t3:params:oauth:token-type:environment-bootstrap", scopes, signIn?.let { "account_session" to it })
 
     /** A pairing made with our key renews at the machine, also after its token expired. No scopes may be sent. */
     fun renew(current: Secret): MachineToken = token("renewal", current, ACCESS_TOKEN, null)
+
+    /** The next token of a T3 Connect session while T3 Connect is out. [proof]: that the sign-in it came from is live; it goes only over HTTPS. */
+    fun renewConnect(current: Secret, proof: Secret): MachineToken = token("renewal", current, ACCESS_TOKEN, null, "account_token" to proof.reveal())
 
     fun session(token: Secret): MachineSession = MachineSession(get("session", "/api/auth/session", token))
 
@@ -72,7 +84,7 @@ class MachineClient(private val http: ConnectHttp, private val proofs: DpopProof
             .build()
     }
 
-    private fun token(step: String, subject: Secret, type: String, scopes: List<String>?): MachineToken {
+    private fun token(step: String, subject: Secret, type: String, scopes: List<String>?, account: Pair<String, String>? = null): MachineToken {
         val url = url("/oauth/token")
         val reply = proven(step) {
             val form = FormBody.Builder()
@@ -81,7 +93,8 @@ class MachineClient(private val http: ConnectHttp, private val proofs: DpopProof
                 .add("subject_token_type", type)
                 .add("requested_token_type", ACCESS_TOKEN)
             if (scopes != null) form.add("scope", scopes.joinToString(" "))
-            if (type != ACCESS_TOKEN) {
+            if (account != null) form.add(account.first, account.second)
+            if (type != ACCESS_TOKEN || account != null) {
                 form.add("client_label", http.identity.clientLabel).add("client_device_type", http.identity.deviceType).add("client_os", http.identity.os)
             }
             Request.Builder().url(url).header("dpop", proofs.create("POST", url).reveal()).post(form.build()).build()

@@ -66,6 +66,17 @@ class InboxTest {
     }
 
     @Test
+    fun `a thread that moved twice stands once, also when the machine between is not known here`() {
+        val rig = rig().live(PlayedMachine.row("first", """"handoff":{"state":"departed","handoffId":"h","environmentId":"between","label":"Between","threadId":"second"}"""), PlayedMachine.row("stays"))
+        assertTrue(rig.row("first") != null, "where it went on is not listed")
+        rig.bring("other", start = false)
+        rig.until("second machine") { rig.machine.isOnline && rig.played.shellSink != null }
+        rig.played.shell(PlayedMachine.snapshot(PlayedMachine.row("third", """"movedFrom":{"environmentId":"between","threadId":"second"}""")), PlayedMachine.SYNCED)
+        rig.until("one row") { rig.row("third") != null && rig.row("first") == null }
+        assertTrue(rig.row("stays") != null)
+    }
+
+    @Test
     fun `a project rename reaches the first frame even if its threads did not change`() {
         Rig(directory.toFile(), keepsRows = true).live(PlayedMachine.row("one")).use { first ->
             first.onSync { first.machine.background() }

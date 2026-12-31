@@ -1,5 +1,6 @@
 package dev.terncode.design.overlay
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.ModifierNodeElement
@@ -19,6 +22,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import dev.terncode.design.tokens.Theme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * The root of a window: [content] with the sheets, menus and toasts of [overlays] above it. Opening one does not
@@ -53,11 +57,19 @@ private fun Layers(theme: Theme, overlays: Overlays) {
 
 @Composable
 private fun Back(overlays: Overlays) {
+    val scope = rememberCoroutineScope()
+    val below = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     PredictiveBackHandler(enabled = overlays.isOpen) { events ->
         val layer = overlays.top
         try {
             events.collect { layer?.backMoved(it.progress) }
-            layer?.close()
+            if (layer != null) layer.close()
+            // An item that closes its menu and goes back at once (Settle in a thread): this handler is off only with the next
+            // composition, and what it still took is for the screen below.
+            else scope.launch {
+                repeat(2) { withFrameNanos { } }
+                below?.onBackPressed()
+            }
         } catch (e: CancellationException) {
             layer?.backCancelled()
             throw e

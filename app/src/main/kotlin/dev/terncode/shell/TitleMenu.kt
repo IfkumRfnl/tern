@@ -15,7 +15,7 @@ import dev.terncode.feature.inbox.snoozeItems
 import dev.terncode.feature.inbox.sync.ShellRows
 
 /**
- * Pin, Snooze and Settle of the open thread as it stands now: Wake for a snoozed one, Un-settle for a settled one. None
+ * Pin, Snooze and Settle of the open thread as it stands now: Wake in place of Snooze for a snoozed one, Un-settle for a settled one. None
  * for an archived thread, a helper's, or a copy that has moved; null while the list does not know the thread. [leave]
  * goes back to the list before what takes the thread out of sight, so its row slides off there.
  */
@@ -34,13 +34,10 @@ internal fun AppModel.titleActions(key: ThreadKey, at: Rect, context: Context, l
             }
             overlays?.openMenu(at, times, MenuPlace(head = "Snooze until"))
         })
-        add(when (row.bucket) {
-            Bucket.Snoozed -> MenuItem.Action("Wake", Icons.Clock) { triage.wake(key) }
-            Bucket.Settled -> MenuItem.Action("Un-settle", Icons.Undo) { triage.unsettle(key) }
-            else -> MenuItem.Action("Settle", Icons.Check) {
-                leave()
-                triage.settle(key, row.place.memo)
-            }
+        if (row.bucket == Bucket.Snoozed) add(MenuItem.Action("Wake", Icons.Clock) { triage.wake(key) })
+        add(if (row.bucket == Bucket.Settled) MenuItem.Action("Un-settle", Icons.Undo) { triage.unsettle(key) } else MenuItem.Action("Settle", Icons.Check) {
+            leave()
+            triage.settle(key, row.place.memo)
         })
     }
 }

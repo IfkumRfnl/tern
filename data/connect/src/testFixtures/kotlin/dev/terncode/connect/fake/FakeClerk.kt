@@ -87,6 +87,7 @@ class FakeClerk : MiniServer() {
         r.path.endsWith("/attempt_first_factor") -> attemptFirst(r, client)
         r.path.endsWith("/attempt_second_factor") -> attemptSecond(r, client)
         r.path.matches(Regex("/v1/client/sessions/sess_\\d+/tokens/t3-relay")) -> token(session(r), client)
+        r.path.matches(Regex("/v1/client/sessions/sess_\\d+/tokens")) -> proof(session(r), client)
         r.path.matches(Regex("/v1/client/sessions/sess_\\d+/remove")) -> remove(session(r), client)
         else -> error(404, "resource_not_found")
     }
@@ -121,6 +122,18 @@ class FakeClerk : MiniServer() {
         if (!templateExists || owner(id) != client) return error(404, "resource_not_found")
         if (sessions[id] != "active") return error(401, "session_removed")
         return Answer(200, """{"object":"token","jwt":"${jwt(audience, id)}"}""")
+    }
+
+    /** Plain session tokens: they say who is signed in, and the relay takes none. */
+    val proofs = CopyOnWriteArrayList<String>()
+
+    private fun proof(id: String, client: String): Answer {
+        if (owner(id) != client) return error(404, "resource_not_found")
+        if (sessions[id] != "active") return error(401, "session_removed")
+        val token = jwt("", id)
+        issued.remove(token)
+        proofs.add(token)
+        return Answer(200, """{"object":"token","jwt":"$token"}""")
     }
 
     fun jwt(aud: String, session: String = "sess_1"): String {

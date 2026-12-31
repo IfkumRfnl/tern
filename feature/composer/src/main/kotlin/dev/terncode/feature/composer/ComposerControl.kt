@@ -75,8 +75,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 
 /** The composer answers a question instead of sending a message, or edits the queued message [edits]. [draft] comes back afterwards. [onAnswer]: false leaves the words where they are. */
-internal class AnswerMode(val label: String, val draft: Draft, val onAnswer: (String) -> Boolean, val cancel: String = "Cancel answer", val files: SnapshotStateList<QueuedFile>? = null, val edits: String? = null) {
-    fun over(draft: Draft) = AnswerMode(label, draft, onAnswer, cancel, files, edits)
+internal class AnswerMode(val label: String, val draft: Draft, val onAnswer: (String) -> Boolean, val cancel: String = "Cancel answer", val files: SnapshotStateList<QueuedFile>? = null, val edits: String? = null, val isChanged: (String) -> Boolean = { true }) {
+    fun over(draft: Draft) = AnswerMode(label, draft, onAnswer, cancel, files, edits, isChanged)
 }
 
 /** A file of a queued message being edited. */
@@ -214,15 +214,29 @@ class ComposerControl(
      */
     fun editQueued(initial: String, files: List<QueuedFile> = emptyList(), id: String? = null, save: (String, List<String>?) -> Unit) {
         val shown = mutableStateListOf<QueuedFile>().apply { addAll(files) }
+        // T3 queued-run.edit: the files sent replace all of them, so they go only when one was removed or added.
+        fun kept() = if (shown.size != files.size || id != null && state.thread.editFiles.isNotEmpty()) shown.map { it.id } else null
+        fun isChanged(typed: String) = trimMessageText(typed) != initial || kept() != null
         answer("Editing queued message", initial) { typed ->
-            val words = trimMessageText(typed)
-            // T3 queued-run.edit: the files sent replace all of them, so they go only when one was removed or added.
-            val kept = if (shown.size != files.size || id != null && state.thread.editFiles.isNotEmpty()) shown.map { it.id } else null
-            if (words != initial || kept != null) save(words, kept)
+            if (isChanged(typed)) save(trimMessageText(typed), kept())
             true
         }
-        answering = answering?.let { AnswerMode(it.label, it.draft, it.onAnswer, "Cancel editing queued message", shown, id) }
+        answering = answering?.let { AnswerMode(it.label, it.draft, it.onAnswer, "Cancel editing queued message", shown, id, ::isChanged) }
         store.send(ComposerAction.EditQueued(id))
+    }
+
+    /** The queued message in the field, while it is edited. */
+    val edited: String? get() = answering?.edits
+
+    /**
+     * The message being edited waits no more: it started, or was removed on another device. The edit ends there and then.
+     * One that changed something goes the way of Save, which says why it came too late and puts the words into the field.
+     */
+    fun editedLeft() {
+        val mode = answering?.takeIf { it.edits != null } ?: return
+        val words = editor.text.toString()
+        if (words.isBlank() || !mode.isChanged(words)) overlays.toast("That message is no longer queued") else mode.onAnswer(words)
+        if (answering === mode) leaveAnswer()
     }
 
     internal fun leaveAnswer() {

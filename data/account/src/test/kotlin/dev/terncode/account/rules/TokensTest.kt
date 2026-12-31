@@ -203,7 +203,7 @@ class TokensTest {
         account.forget("env-synthetic-2", first)
         assertNothingSent { assertEquals(first, account.machineToken(one).token) }
         account.forget(one.id, first)
-        assertFalse(disk.of(account.id).containsKey("machine:${one.id}"))
+        assertTrue(disk.of(account.id).getValue("machine:${one.id}").reveal().startsWith("0 "), "kept as one that is over")
         val next = account.machineToken(one).token
         assertNotEquals(first, next)
         account.forget(one.id, first)

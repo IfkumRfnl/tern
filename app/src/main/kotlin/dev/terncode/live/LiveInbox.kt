@@ -301,8 +301,10 @@ internal class LiveInbox(
         val before = flow.value
         val environments = envs.values.map(::environment).let { if (it == before.environments) before.environments else it }
         // A moved thread and the copy it left are one conversation: it stands where it goes on, if that is listed.
-        val left = envs.values.flatMapTo(HashSet()) { e -> e.rows.moved.filterValues { to -> envs[to.environmentId]?.let { if (it.rows.thread(to.threadId) != null) it.known.shown else isGone(it, to.threadId) } == true }.keys.map { ThreadKey(e.known.id, it) } }
-        envs.values.flatMapTo(left) { e -> if (e.known.shown) e.rows.cameFrom.values else emptyList() }
+        val left = envs.values.flatMapTo(HashSet()) { e -> if (e.known.shown) e.rows.cameFrom.values else emptyList() }
+        // Moved twice, with the machine between them unknown here or off: the last one names the copy the first one points to (T3 cc9ce1bad).
+        val passed = left.toHashSet()
+        envs.values.flatMapTo(left) { e -> e.rows.moved.filterValues { to -> to in passed || envs[to.environmentId]?.let { if (it.rows.thread(to.threadId) != null) it.known.shown else isGone(it, to.threadId) } == true }.keys.map { ThreadKey(e.known.id, it) } }
         // As T3 lists them: a task delegated from a thread that is listed stands under it (threadShell.ts delegatedUnderParent).
         envs.values.flatMapTo(left) { e -> e.rows.delegated.filterValues { from -> envs[from.environmentId]?.rows?.isListedParent(from.threadId) == true }.keys.map { ThreadKey(e.known.id, it) } }
         // Threads the user hid by their tags on another client stay hidden here (T3 threadTagFilter.ts).

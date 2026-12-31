@@ -14,6 +14,8 @@ internal object Snoozing {
      */
     fun hasQueuedTurnStart(t: ShellThread, now: Long): Boolean {
         if (ShellRows.statusOf(t) in STARTING) return true
+        // Nothing starts any more (T3 faf6f8866).
+        if (t.status == RunStatus.Failed) return false
         val messageAt = ShellRows.millis(t.latestUserMessageAt)
         if (messageAt == 0L || abs(now - messageAt) > QUEUED_TURN_START_GRACE_MS) return false
         val run = listOf(t.latestRunRequestedAt, t.latestRunStartedAt, t.latestRunCompletedAt)

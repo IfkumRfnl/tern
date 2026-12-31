@@ -4,6 +4,7 @@ import dev.terncode.calls.Answer
 import dev.terncode.calls.MachineSocket
 import dev.terncode.calls.SideEvents
 import dev.terncode.connect.ConnectFailure
+import dev.terncode.connect.ProvenMachine
 import dev.terncode.connect.DpopProofs
 import dev.terncode.connect.ProofKey
 import dev.terncode.protocol.decode.direct.DirectDecoder
@@ -120,13 +121,15 @@ class NetLink internal constructor(
         val step = "descriptor"
         val answer = machine.send(step, Request.Builder().url(baseOf(route).at(Pairing.DESCRIPTOR)).build(), MachineHttp.SMALL, cancelling, fresh = isFresh)
         if (!answer.isOk) throw answer.failure(step)
-        return Pairing.descriptor(answer.json(step)).machine.also { if (it.environmentId == environmentId) proven[baseOf(route)] = System.nanoTime() }
+        val says = Pairing.descriptor(answer.json(step))
+        if (says.environmentId == environmentId) proven[baseOf(route)] = System.nanoTime() to ProvenMachine(says.renewsConnect)
+        return says.machine
     }
 
     /** Where this machine said who it is, and when. A minute is long enough for one connection. */
-    private val proven = ConcurrentHashMap<HttpUrl, Long>()
+    private val proven = ConcurrentHashMap<HttpUrl, Pair<Long, ProvenMachine>>()
 
-    private fun isProven(base: HttpUrl): Boolean = proven[base]?.let { System.nanoTime() - it < PROVEN_NANOS } == true
+    private fun provenAt(base: HttpUrl): ProvenMachine? = proven[base]?.takeIf { System.nanoTime() - it.first < PROVEN_NANOS }?.second
 
     private var paired: () -> Unit = {}
 
@@ -146,7 +149,7 @@ class NetLink internal constructor(
     private fun authOf(route: Route): MachineAuth {
         if (route.id.startsWith("${KnownRoute.DIRECT}:")) return auth
         val source = KnownRoute.sourceOf(route) ?: return NoAuth
-        return accounts?.let { ConnectAuth(environmentId, source, engine, requests, it, ::isProven) } ?: NoAuth
+        return accounts?.let { ConnectAuth(environmentId, source, engine, requests, it, ::provenAt) } ?: NoAuth
     }
 
     override fun authorize(route: Route, done: (LinkAnswer<SocketTicket>) -> Unit): Cancellable {
@@ -276,7 +279,9 @@ class NetLink internal constructor(
     private fun answerOf(at: HttpUrl, way: MachineAuth, path: String, body: HttpBody?, millis: Long, cancelling: Cancelling): Answer {
         val target = requireNotNull(at.newBuilder().addPathSegments(path.substringBefore('?')).encodedQuery(path.substringAfter('?', "").ifEmpty { null }).build())
         val method = if (body == null) "GET" else "POST"
-        val request = requests.signed(Request.Builder().url(target), method, target, way.token(at, cancelling)).header(Flags.PROTOCOL_HEADER, Flags.PROTOCOL)
+        val token = way.token(at, cancelling)
+        fun signed() = requests.signed(Request.Builder().url(target), method, target, token).header(Flags.PROTOCOL_HEADER, Flags.PROTOCOL)
+        val request = signed()
         when (body) {
             null -> request.get()
             is HttpBody.Json -> request.post(body.text.toRequestBody(JSON))
@@ -285,7 +290,7 @@ class NetLink internal constructor(
                 request.post(FileBody(body.file, body.type) { })
             }
         }
-        val answer = machine.send("http", request.build(), MachineHttp.Limits(millis, MOST_HTTP), cancelling)
+        val answer = machine.send("http", request.build(), MachineHttp.Limits(millis, MOST_HTTP), cancelling) { signed().build() }
         val json = runCatching { Json.parseToJsonElement(answer.body) }.getOrNull()
         if (answer.isOk) return if (answer.body.isBlank()) Answer.Given(JsonNull) else json?.let { Answer.Given(it) } ?: Answer.None
         val error = json as? JsonObject ?: return Answer.None
@@ -494,8 +499,9 @@ class NetLink internal constructor(
                     if (at == null) failed
                     else {
                         val target = url { path -> at.newBuilder().addPathSegments(path) }.build()
-                        val request = requests.signed(Request.Builder().url(target), "GET", target, way.token(at, cancelling)).header(Flags.PROTOCOL_HEADER, Flags.PROTOCOL)
-                        val answer = machine.send(step, request.build(), limits, cancelling)
+                        val token = way.token(at, cancelling)
+                        fun signed() = requests.signed(Request.Builder().url(target), "GET", target, token).header(Flags.PROTOCOL_HEADER, Flags.PROTOCOL).build()
+                        val answer = machine.send(step, signed(), limits, cancelling, again = ::signed)
                         if (answer.isOk) engine.times.of(environmentId).learn(target, answer.header("date"))
                         engine.decode.submit<T> { read(answer) }.get()
                     }

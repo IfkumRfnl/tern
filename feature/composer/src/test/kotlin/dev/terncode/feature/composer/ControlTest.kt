@@ -66,6 +66,23 @@ internal class Rig(net: FakeNet = FakeNet.Good, change: (ComposerState) -> Compo
     inline fun <reified T> heard() = source.heard.filterIsInstance<T>()
 }
 
+class QueuedEditTest {
+    @Test fun `a message that starts while it is edited ends the edit, and only a changed one goes the way of Save`() {
+        val rig = Rig()
+        val saved = ArrayList<String>()
+        rig.type("my draft")
+        for (words in listOf("as queued", "as queued, and more")) {
+            rig.composer.editQueued("as queued", id = "m") { text, _ -> saved += text }
+            rig.type(words)
+            assertEquals("m", rig.composer.edited)
+            rig.composer.editedLeft()
+            assertEquals(null, rig.composer.edited)
+            assertEquals("my draft", rig.composer.text.text.toString())
+        }
+        assertEquals(listOf("as queued, and more"), saved)
+    }
+}
+
 class SendTest {
     @Test fun `the bubble is there and the field empty when send returns`() {
         val rig = Rig()

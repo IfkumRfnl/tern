@@ -127,7 +127,10 @@ internal class RowActions(
     private fun menuItems(row: InboxRow, at: Rect): List<MenuItem> = buildList {
         val key = row.key
         when (row.bucket) {
-            Bucket.Snoozed -> add(item("Wake", Icons.Clock) { triage.wake(key) })
+            Bucket.Snoozed -> {
+                add(item("Wake", Icons.Clock) { triage.wake(key) })
+                add(item("Settle", Icons.Check) { triage.settle(key, row.place.memo) })
+            }
             Bucket.Settled -> add(item("Un-settle", Icons.Undo) { triage.unsettle(key) })
             else -> add(item("Settle", Icons.Check) { triage.settle(key, row.place.memo) })
         }

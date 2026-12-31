@@ -96,7 +96,7 @@ class Process(world: World, val vault: FakeVault) {
     val policy = HostPolicy(true).apply { allow(world.config.clerkUrl); allow(world.config.relayUrl) }
     private val clock = ServerClock()
     val http = ConnectHttp(world.identity, policy, clock, RetryHolds({ world.millis }, world.holds), world.heard::add)
-    val ports = AccountPorts(world.config, http, DpopProofs(world.key, clock), vault, "device-install-1", { world.millis }, { "acc-${world.ids.incrementAndGet()}" })
+    val ports = AccountPorts(world.config, http, DpopProofs(world.key, clock), vault, "device-install-1", { world.millis }, { "acc-${world.ids.incrementAndGet()}" }, relayPatienceMillis = 400)
     val accounts = Accounts(ports)
 }
 

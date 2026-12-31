@@ -4,6 +4,7 @@ import dev.terncode.account.Accounts
 import dev.terncode.account.SignOut
 import dev.terncode.account.T3Account
 import dev.terncode.connect.ConnectFailure
+import dev.terncode.connect.ProvenMachine
 import dev.terncode.connect.RelayMachine
 import dev.terncode.net.ConnectAccess
 import dev.terncode.net.ConnectToken
@@ -40,7 +41,7 @@ internal class T3Connect(private val ports: ConnectPorts) : ConnectAccess {
 
     fun flow() = accounts.flow()
 
-    override fun token(route: String, environmentId: String, base: HttpUrl, isOver: () -> Boolean, proven: (HttpUrl) -> Boolean): ConnectToken? {
+    override fun token(route: String, environmentId: String, base: HttpUrl, isOver: () -> Boolean, proven: (HttpUrl) -> ProvenMachine?): ConnectToken? {
         val account = accountOf(route) ?: return null
         val home = homeOf(route, environmentId, base) ?: return null
         val access = try {
@@ -79,7 +80,7 @@ internal class T3Connect(private val ports: ConnectPorts) : ConnectAccess {
     private fun renew(route: String, environmentId: String, base: HttpUrl) {
         if (ports.user().environments().none { it.id == environmentId && it.isEnabled && routes(it).any { r -> r.source == route } }) return
         try {
-            token(route, environmentId, base, { false }) { false }
+            token(route, environmentId, base, { false }) { null }
         } catch (_: ConnectFailure) {
             // The next connection asks for one.
         }

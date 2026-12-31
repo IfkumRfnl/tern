@@ -50,6 +50,7 @@ class SnoozeRulesTest {
         assertFalse(row(sent).canSnooze, "no run yet")
         assertFalse(row("""$sent,"status":"queued","latestRunId":"r","latestRunRequestedAt":"2026-04-10T11:00:00.000Z"""").canSnooze, "its run is queued")
         assertTrue(row("""$sent,"status":"completed","latestRunId":"r","latestRunRequestedAt":"2026-04-10T11:59:30.000Z"""").canSnooze, "a run began after it")
+        assertTrue(row("""$sent,"status":"failed"""").canSnooze, "it failed before a run began")
         assertTrue(row(""""latestUserMessageAt":"2026-04-10T11:57:59.000Z"""").canSnooze, "older than two minutes")
         assertTrue(row(""""latestUserMessageAt":"2026-04-10T12:02:01.000Z"""").canSnooze, "a clock ahead counts the same way")
     }

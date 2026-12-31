@@ -1,6 +1,7 @@
 package dev.terncode.net
 
 import dev.terncode.connect.ConnectFailure
+import dev.terncode.connect.ProvenMachine
 import dev.terncode.connect.Secret
 import okhttp3.HttpUrl
 
@@ -15,7 +16,7 @@ internal interface MachineAuth {
 /** The account's way into a machine. Blocking, thread-safe. */
 interface ConnectAccess {
     /** [route] is the source that stands in the route: `connect:<account>`. Null when that account is signed out. [isOver]: it is not waited for any more. */
-    fun token(route: String, environmentId: String, base: HttpUrl, isOver: () -> Boolean, proven: (HttpUrl) -> Boolean): ConnectToken?
+    fun token(route: String, environmentId: String, base: HttpUrl, isOver: () -> Boolean, proven: (HttpUrl) -> ProvenMachine?): ConnectToken?
 
     /** The machine no longer takes it. */
     fun refused(route: String, environmentId: String, token: ConnectToken)
@@ -36,7 +37,7 @@ internal class ConnectAuth(
     private val requests: TokenRequests,
     private val access: ConnectAccess,
     /** Addresses where this machine has said who it is, in this connection. */
-    private val proven: (HttpUrl) -> Boolean = { false },
+    private val proven: (HttpUrl) -> ProvenMachine? = { null },
 ) : MachineAuth {
     override fun token(base: HttpUrl, cancelling: Cancelling): MachineToken = ask(base, cancelling).let(::asMachineToken)
 

@@ -83,6 +83,13 @@ class ClerkClient(
         return http.secret(json.string("jwt") ?: throw ConnectFailure(step, null, "unexpected_answer", "jwt"))
     }
 
+    /** Says that this sign-in is live and nothing more: the relay refuses it, so a machine may see it. Never the one of [sessionToken] there. */
+    fun signInProof(sessionId: String): Secret {
+        val step = "sign-in proof"
+        val json = call(step, "client/sessions/${id(sessionId)}/tokens", EMPTY, Adopt.ALWAYS)
+        return http.secret(json.string("jwt") ?: throw ConnectFailure(step, null, "unexpected_answer", "jwt"))
+    }
+
     fun removeSession(sessionId: String) {
         call("sign out", "client/sessions/${id(sessionId)}/remove", EMPTY, Adopt.SAME_CLIENT)
     }

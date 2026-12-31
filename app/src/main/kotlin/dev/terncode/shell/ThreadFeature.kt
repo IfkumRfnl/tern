@@ -164,6 +164,10 @@ internal class ThreadFeature(private val app: AppModel) : Feature {
             }
         }
         LaunchedEffect(thread) { thread.composer.follow() }
+        // A queued message that starts while it is edited ends the edit (T3's composer does the same).
+        LaunchedEffect(thread, composer) {
+            snapshotFlow { composer.edited?.let { !thread.model.isQueued(it) } == true }.collect { if (it) composer.editedLeft() }
+        }
         SpeakThread(app, thread.live, ThreadKey(to.environmentId, to.threadId), active)
         // A message search pick: the thread opens at that message (T3's threadMessageJump).
         LaunchedEffect(thread) {

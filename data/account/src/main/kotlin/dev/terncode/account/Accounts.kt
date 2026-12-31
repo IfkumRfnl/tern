@@ -33,6 +33,8 @@ class AccountPorts(
     val deviceId: String,
     val nowMillis: () -> Long,
     val newId: () -> String,
+    /** How long T3 Connect may say nothing before the machine itself is asked for the next token. */
+    internal val relayPatienceMillis: Long = 5_000,
 ) {
     private val live = LinkedHashMap<String, T3Account>()
 

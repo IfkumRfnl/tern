@@ -1,5 +1,6 @@
 package dev.terncode.net
 
+import dev.terncode.connect.ProvenMachine
 import dev.terncode.connect.Secret
 import dev.terncode.connect.ServerClock
 import dev.terncode.connect.SoftwareProofKey
@@ -31,7 +32,7 @@ class ConnectRouteTest {
 
         @Volatile
         var next: String? = "connect-1"
-        override fun token(route: String, environmentId: String, base: HttpUrl, isOver: () -> Boolean, proven: (HttpUrl) -> Boolean): ConnectToken? {
+        override fun token(route: String, environmentId: String, base: HttpUrl, isOver: () -> Boolean, proven: (HttpUrl) -> ProvenMachine?): ConnectToken? {
             asked += "$route $environmentId ${base.host}"
             return next?.let { ConnectToken(Secret(it), System.currentTimeMillis() + 1_000_000) }
         }

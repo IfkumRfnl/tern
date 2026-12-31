@@ -17,6 +17,7 @@ class MachineDescriptor internal constructor(json: JsonObject) {
     val protocol: Int = json.number("orchestrationProtocolVersion")?.toInt() ?: 1
     val serverVersion: String = json.text("serverVersion").orEmpty()
     internal val renews: Boolean get() = capabilities.flag("accessTokenRenewal") == true
+    internal val renewsConnect: Boolean get() = capabilities.flag("connectSessionRenewal") == true
     private val databaseMigration = json.number("databaseMigration")?.toString()
     private val capabilities = json["capabilities"] as? JsonObject ?: JsonObject(emptyMap())
 

@@ -72,7 +72,7 @@ class T3ConnectTest {
             val clock = ServerClock()
             val http = ConnectHttp(ConnectIdentity("test", "test"), HostPolicy(true), clock)
             val vault = StoredAccounts(store, SecretVault(store) { if (isBusy) throw GeneralSecurityException("busy") else SecretKeySpec(ByteArray(32) { 7 }, "AES") })
-            return Accounts(AccountPorts(config, http, DpopProofs(key, clock), vault, "device-1", System::currentTimeMillis) { UUID.randomUUID().toString() })
+            return Accounts(AccountPorts(config, http, DpopProofs(key, clock), vault, "device-1", System::currentTimeMillis, { UUID.randomUUID().toString() }))
         }
 
         fun now(what: AccountDesk.() -> Unit): AccountState {
@@ -99,7 +99,7 @@ class T3ConnectTest {
 
         val source get() = "connect:${connect.signedIn().single().id}"
 
-        fun token() = connect.token(source, machine.id, machine.origin.toHttpUrl(), { false }) { false }
+        fun token() = connect.token(source, machine.id, machine.origin.toHttpUrl(), { false }) { null }
     }
 
     /** What T3 lists is the tunnel's address; the machine's token is good at its other addresses too. */
@@ -107,7 +107,7 @@ class T3ConnectTest {
     fun `an address in the machine's own network is entered with the token of its tunnel`() {
         val run = Run()
         run.signIn()
-        val near = run.connect.token(run.source, machine.id, "http://192.168.1.9:3773/".toHttpUrl(), { false }) { false }
+        val near = run.connect.token(run.source, machine.id, "http://192.168.1.9:3773/".toHttpUrl(), { false }) { null }
         assertEquals(run.token()!!.secret.reveal(), near!!.secret.reveal())
         assertEquals(listOf(run.source to "${machine.origin}/"), routes(machine.id), "the tunnel stays where it is")
     }
@@ -133,7 +133,7 @@ class T3ConnectTest {
         assertEquals(clerk.email, at.email)
         assertEquals(listOf(machine.id to true), at.machines.map { it.id to it.added }, "what there is when somebody signs in appears on its own")
         assertEquals(listOf(machine.id), changed.map { it.id })
-        assertNull(run.connect.token("connect:other", machine.id, machine.origin.toHttpUrl(), { false }) { false })
+        assertNull(run.connect.token("connect:other", machine.id, machine.origin.toHttpUrl(), { false }) { null })
         // One that appears later is put on the phone by the next listing too (T3 6ae7dc614).
         relay.others = listOf(second)
         val later = run.now { refresh() } as AccountState.SignedIn
@@ -178,7 +178,7 @@ class T3ConnectTest {
         run.signInBare()
         val old = "https://old.example.test/"
         put(machine.id, KnownRoute(old, run.source), KnownRoute("http://192.168.1.5:3773/"))
-        assertEquals("moved", assertThrows(ConnectFailure::class.java) { run.connect.token(run.source, machine.id, old.toHttpUrl(), { false }) { false } }.code)
+        assertEquals("moved", assertThrows(ConnectFailure::class.java) { run.connect.token(run.source, machine.id, old.toHttpUrl(), { false }) { null } }.code)
         assertEquals(setOf(KnownRoute.DIRECT to "http://192.168.1.5:3773/", run.source to "${machine.origin}/"), routes(machine.id).toSet())
         assertEquals("Studio" to 3L, record(machine.id).let { it.label to it.tint })
         assertNotNull(run.token())
@@ -202,7 +202,7 @@ class T3ConnectTest {
         assertTrue(record(machine.id).isEnabled)
         assertFalse(record(second.id).isEnabled, "no way to it is left")
         assertTrue(store.secretKeys(StoredAccounts.PREFIX).isEmpty())
-        assertNull(run.connect.token(source, machine.id, machine.origin.toHttpUrl(), { false }) { false })
+        assertNull(run.connect.token(source, machine.id, machine.origin.toHttpUrl(), { false }) { null })
         // Signed in anew: the account has another id, and no old route is left beside it.
         run.signIn()
         run.now { add(second.id) }
@@ -220,7 +220,7 @@ class T3ConnectTest {
         val next = Run()
         val at = next.now { opened() } as AccountState.SignedOut
         assertTrue("ended" in at.words)
-        assertNull(next.connect.token(source, machine.id, machine.origin.toHttpUrl(), { false }) { false })
+        assertNull(next.connect.token(source, machine.id, machine.origin.toHttpUrl(), { false }) { null })
     }
 
     @Test
