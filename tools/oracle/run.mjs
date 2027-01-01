@@ -11,7 +11,7 @@ import { stage, T3_REF } from './lib/ref.mjs';
 
 const load = (path) => import(pathToFileURL(join(stage, path)).href);
 
-const contracts = await load('contracts/src/index.ts');
+const contracts = { ...await load('contracts/src/baseSchemas.ts'), ...await load('contracts/src/orchestrationProject.ts'), ...await load('contracts/src/orchestrationV2.ts') };
 const { applyOrchestrationV2ProjectionEvent } = await load('client-runtime/src/state/orchestrationV2Projection.ts');
 const { boundedSnapshotProjection } = await load('shared/src/orchestrationV2BoundedSnapshot.ts');
 const Schema = await import(pathToFileURL(join(stage, 'contracts/node_modules/effect/dist/Schema.js')).href);

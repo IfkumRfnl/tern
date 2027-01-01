@@ -115,9 +115,6 @@ interface SyncHttp {
     fun history(request: HistoryRequest, done: (HistoryLoad) -> Unit)
 
     fun shell(request: ShellRequest, done: (ShellLoad) -> Unit): Cancellable
-
-    /** The clock of the server as its answers tell it, and never later than it is. Null: not known. */
-    fun serverMillis(): Long? = null
 }
 
 /**

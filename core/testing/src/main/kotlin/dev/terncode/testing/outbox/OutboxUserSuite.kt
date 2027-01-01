@@ -1,7 +1,6 @@
 package dev.terncode.testing.outbox
 
 import dev.terncode.testing.outbox.Fate.AnswerLost
-import dev.terncode.testing.outbox.Fate.Hangs
 import dev.terncode.testing.outbox.Fate.NeverArrives
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -19,64 +18,12 @@ abstract class OutboxUserSuite(private val factory: OutboxFactory) {
     private fun OutboxWorld.reconnect() { disconnect(); advance(500); online() }
 
     @Test
-    fun `the user sent something else in the thread, so the uncertain message stops`() {
-        val world = world(NeverArrives).apply { online() }
-        val first = world.send("first")
-        val second = world.send("second")
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(first).size)
-        assertEquals(Status.NotDelivered, world.outbox.status(first))
-        assertEquals(listOf("second"), world.server.runs.map { run -> if ("second" in run.payload) "second" else "first" })
-        assertEquals(1, world.sends(second).size)
-    }
-
-    @Test
     fun `something else in another thread does not stop it`() {
         val world = world(NeverArrives).apply { online() }
         val first = world.send("first", A)
         world.send("second", B)
         world.runClean(THREADS)
         assertEquals(2, world.sends(first).size)
-    }
-
-    @Test
-    fun `an overtaken message that did arrive is confirmed, not marked`() {
-        val world = world(AnswerLost).apply { online() }
-        val first = world.send("first")
-        world.send("second")
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(first).size)
-        assertEquals(2, world.server.runs.size)
-    }
-
-    @Test
-    fun `retry sends the identical command under its old id`() {
-        val world = world(NeverArrives, NeverArrives, NeverArrives).apply { online() }
-        val id = world.send("hello")
-        repeat(10) { world.online(); world.advance(2_000) }
-        world.waitForTheEnd()
-        assertEquals(Status.NotDelivered, world.outbox.status(id))
-        world.advance(600_000)
-        world.retry(id)
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(id).map { it.command }.toSet().size)
-        assertEquals(1, world.server.runs.size)
-        assertEquals(setOf(id), world.sent.map { it.command.commandId }.toSet())
-    }
-
-    @Test
-    fun `a late effect confirms a message that was given up`() {
-        val world = world(Hangs).apply { online() }
-        val id = world.send("hello")
-        val command = world.sends(id).single().command
-        world.disconnect()
-        world.advance(OutboxWorld.WINDOW + 1)
-        world.online()
-        world.settled()
-        assertEquals(Status.NotDelivered, world.outbox.status(id))
-        world.server.handle(command)
-        world.stream()
-        assertTrue(world.outbox.status(id).let { it == null || it == Status.Confirmed })
     }
 
     @Test
@@ -121,48 +68,5 @@ abstract class OutboxUserSuite(private val factory: OutboxFactory) {
         world.reconnect()
         world.runClean(THREADS)
         assertEquals(1, world.sends(id).size)
-    }
-
-    @Test
-    fun `the window and the count survive a restart`() {
-        val world = world(NeverArrives, NeverArrives, NeverArrives, NeverArrives, NeverArrives).apply { online() }
-        val id = world.send("hello")
-        world.online()
-        assertEquals(2, world.sends(id).size)
-        world.crashNow()
-        repeat(5) { world.online(); world.advance(1_000) }
-        world.waitForTheEnd()
-        assertEquals(OutboxWorld.MAX_SENDS, world.sends(id).size)
-        assertEquals(Status.NotDelivered, world.outbox.status(id))
-        val late = world(NeverArrives).apply { online() }
-        val other = late.send("hello")
-        late.crashNow()
-        late.advance(OutboxWorld.WINDOW + 1)
-        late.online()
-        late.settled()
-        assertEquals(1, late.sends(other).size)
-        assertEquals(Status.NotDelivered, late.outbox.status(other))
-    }
-
-    @Test
-    fun `a restart after a send treats the command as uncertain`() {
-        val world = world(Hangs).apply { online() }
-        val id = world.send("hello")
-        val command = world.sends(id).single().command
-        world.crashNow()
-        world.connect()
-        world.advance(1_000)
-        assertEquals(1, world.sends(id).size, "not before the thread is synchronized")
-        world.server.handle(command)
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(id).size)
-    }
-
-    /** The next write or send ends the process; a submit in a thread nobody looks at brings it about. */
-    private fun OutboxWorld.crashNow() {
-        crashAt = crashPoints.size
-        submit(SendMessage(C, "ends the process"))
-        check(crashes > 0) { "the outbox wrote nothing on submit" }
-        crashAt = -1
     }
 }

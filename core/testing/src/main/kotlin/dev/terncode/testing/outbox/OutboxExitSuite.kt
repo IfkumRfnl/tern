@@ -53,18 +53,6 @@ abstract class OutboxExitSuite(private val factory: OutboxFactory) {
         }
     }
 
-    @Test
-    fun `any other rejection does`() {
-        for (restart in listOf(false, true)) {
-            val world = world(RefusedEarly).apply { online() }
-            val id = world.send("hello")
-            world.answer()
-            if (restart) world.crash()
-            assertEquals(Status.Rejected, world.status(id))
-            assertFalse(world.discard(id), "restart $restart")
-        }
-    }
-
     /** Nothing can show any more whether this answer or another one ended the request. */
     @Test
     fun `a rejected answer whose request waits no longer is answered`() {

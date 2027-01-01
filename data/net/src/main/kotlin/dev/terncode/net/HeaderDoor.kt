@@ -44,7 +44,6 @@ internal class Upgrade(val status: Int?, val date: String?) {
  * as it would refuse the ticket. Blocking, thread-safe.
  */
 internal class HeaderDoor(
-    private val environmentId: String,
     private val engine: NetEngine,
     private val requests: TokenRequests,
     private val make: (said: (Upgrade) -> Unit) -> RpcSocket,
@@ -63,7 +62,6 @@ internal class HeaderDoor(
         engine.settle()
         if (engine.isQuiet(url)) engine.dropIdle()
         val offset = engine.clock.offsetSeconds(url)
-        val signedAt = engine.clock.epochSeconds(url)
         val said = CompletableFuture<Upgrade>()
         val socket = make { said.complete(it) }
         val open = OpenTicket(socket)
@@ -75,7 +73,6 @@ internal class HeaderDoor(
             engine.answered(url)
             val date = said.get().date
             engine.clock.learn(url, date)
-            engine.times.of(environmentId).run { if (date != null) learn(base, date) else tookProof(signedAt) }
             return open
         }
 

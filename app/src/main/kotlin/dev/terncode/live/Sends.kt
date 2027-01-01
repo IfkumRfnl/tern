@@ -314,6 +314,7 @@ internal class Sends(private val backend: Backend, val key: ThreadKey) {
             stored += message.id
             ways -= message.id
         }
+        machine.wanted()
         backend.attachments.stored(message.id)
         backend.drafts.sent(way.from, hold)
         backend.drafts.afterwards { backend.words.drop(message.id, WordsFrom.Unsent) }

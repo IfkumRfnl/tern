@@ -16,20 +16,16 @@ import dev.terncode.testing.outbox.OutboxChangesSuite
 import dev.terncode.testing.outbox.OutboxCreateSuite
 import dev.terncode.testing.outbox.OutboxDamagedRowSuite
 import dev.terncode.testing.outbox.OutboxErrorSuite
-import dev.terncode.testing.outbox.OutboxFailedLookUpSuite
 import dev.terncode.testing.outbox.OutboxFaultSuite
 import dev.terncode.testing.outbox.OutboxLookUpSuite
 import dev.terncode.testing.outbox.OutboxPorts
 import dev.terncode.testing.outbox.OutboxRefusalSuite
-import dev.terncode.testing.outbox.OutboxRejectedSuite
 import dev.terncode.testing.outbox.OutboxRequestSuite
-import dev.terncode.testing.outbox.OutboxSendAgainSuite
 import dev.terncode.testing.outbox.OutboxSizeSuite
 import dev.terncode.testing.outbox.OutboxStore
 import dev.terncode.testing.outbox.OutboxTimeSuite
 import dev.terncode.testing.outbox.OutboxUnderTest
 import dev.terncode.testing.outbox.OutboxUserSuite
-import dev.terncode.testing.outbox.OutboxWindowSuite
 import dev.terncode.testing.outbox.OutgoingCommand
 import dev.terncode.testing.outbox.Reply
 import dev.terncode.testing.outbox.SendMessage
@@ -61,15 +57,7 @@ class OutboxDamagedRowOnDiskTest : OutboxDamagedRowSuite(Disks::start)
 
 class OutboxChangesOnDiskTest : OutboxChangesSuite(Disks::start)
 
-class OutboxWindowOnDiskTest : OutboxWindowSuite(Disks::start)
-
-class OutboxSendAgainOnDiskTest : OutboxSendAgainSuite(Disks::start)
-
 class OutboxRefusalOnDiskTest : OutboxRefusalSuite(Disks::start)
-
-class OutboxRejectedOnDiskTest : OutboxRejectedSuite(Disks::start)
-
-class OutboxFailedLookUpOnDiskTest : OutboxFailedLookUpSuite(Disks::start)
 
 class OutboxSizeOnDiskTest : OutboxSizeSuite(Disks::start)
 
@@ -206,7 +194,6 @@ private class DiskOutbox(private val ports: OutboxPorts, private val disk: Disk)
             ports.clock::nowMillis,
             ports.ids::next,
             ports.listener::changed,
-            serverMillis = ports.clock::serverMillis,
         ),
     )
 
@@ -224,8 +211,6 @@ private class DiskOutbox(private val ports: OutboxPorts, private val disk: Disk)
     override fun create(create: CreateThread): String = outbox.submit(new(create))
 
     override fun retry(commandId: String) = outbox.retry(commandId)
-
-    override fun sendAgain(commandId: String) = outbox.sendAgain(commandId)
 
     override fun lookUpFailed(threadId: String) = outbox.lookUpFailed(threadId)
 
@@ -267,7 +252,5 @@ private class DiskOutbox(private val ports: OutboxPorts, private val disk: Disk)
         override fun hasMessage(messageId: String) = messageId in facts.messageIds
 
         override fun isPending(requestId: String) = requestId in facts.pendingRequestIds
-
-        override fun showsAllSince(serverMillis: Long?) = facts.isComplete || (serverMillis != null && facts.oldestAt?.let { it < serverMillis } == true)
     }
 }

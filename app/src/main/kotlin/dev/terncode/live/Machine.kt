@@ -188,6 +188,9 @@ internal class Machine(record: EnvironmentRecord, private val lane: Executor, pr
         session.retryNow()
     }
 
+    /** The user writes to it or opens a thread of it: see [EnvironmentSession.wanted]. */
+    fun wanted() = session.wanted()
+
     fun background() = session.background()
 
     private fun tell(what: (MachineWatcher) -> Unit) {
@@ -286,9 +289,6 @@ internal class Machine(record: EnvironmentRecord, private val lane: Executor, pr
     fun isConfirmed(commandId: String): Boolean = session.sync.isConfirmed(commandId)
 
     fun discard(commandId: String): Boolean = session.sync.discard(commandId)
-
-    /** The identical command once more, also one that may have arrived (decision 011.1). */
-    fun sendAgain(commandId: String) = session.sync.sendAgain(commandId)
 
     fun olderSettled(before: OlderCursor, limit: Int, done: (List<ShellThread>?) -> Unit) = wires.transport.olderSettled(before, limit, done)
 

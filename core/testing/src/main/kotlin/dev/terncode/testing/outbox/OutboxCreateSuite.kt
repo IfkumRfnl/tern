@@ -23,20 +23,6 @@ abstract class OutboxCreateSuite(private val factory: OutboxFactory) {
     private fun assertConfirmed(world: OutboxWorld, id: String) = assertTrue(world.status(id).let { it == null || it == Status.Confirmed }, "${world.status(id)}")
 
     @Test
-    fun `a thread that is there proves its create command`() {
-        for (restart in listOf(false, true)) {
-            val world = world(AnswerLost).apply { onlineAll() }
-            val id = world.create()
-            assertEquals(Status.Unknown, world.status(id))
-            if (restart) world.crash()
-            world.onlineAll()
-            assertConfirmed(world, id)
-            world.runClean(all)
-            assertEquals(1, world.sends(id).size)
-        }
-    }
-
-    @Test
     fun `also after two minutes, and after a refusal that says nothing`() {
         val late = world(AnswerLost).apply { onlineAll() }
         val lost = late.create()
@@ -63,27 +49,6 @@ abstract class OutboxCreateSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `a thread that is not there does not prove it, and it comes to an end`() {
-        val world = world(NeverArrives).apply { onlineAll() }
-        val id = world.create()
-        world.onlineAll()
-        assertTrue(world.status(id) in setOf(Status.Unknown, Status.InFlight), "${world.status(id)}")
-        world.runClean(all)
-        if (world.server.runs.isEmpty()) assertEquals(Status.NotDelivered, world.status(id)) else assertConfirmed(world, id)
-        assertEquals(1, world.sends(id).map { it.command }.toSet().size)
-    }
-
-    @Test
-    fun `another thread proves nothing`() {
-        val world = world(NeverArrives).apply { onlineAll() }
-        val id = world.create()
-        world.offline(130)
-        world.connect()
-        THREADS.forEach { world.synchronize(it) }
-        assertEquals(Status.Unknown, world.status(id))
-    }
-
-    @Test
     fun `the first message waits for its thread`() {
         for (fate in listOf(Fate.Answered, AnswerLost, NeverArrives, Hangs)) {
             val world = world(fate)
@@ -97,22 +62,6 @@ abstract class OutboxCreateSuite(private val factory: OutboxFactory) {
             assertConfirmed(world, id)
             assertEquals(listOf(id, first), world.server.runs.map { it.commandId }, "$fate")
         }
-    }
-
-    @Test
-    fun `a thread that is there proves nothing about the messages in it`() {
-        val world = world(Fate.Answered, NeverArrives)
-        val id = world.create()
-        val first = world.send("first", NEW)
-        world.connect()
-        world.answer()
-        world.synchronize(NEW)
-        world.disconnect()
-        world.offline(130)
-        world.onlineAll()
-        assertConfirmed(world, id)
-        world.settled()
-        assertEquals(Status.NotDelivered, world.status(first))
     }
 
     private companion object {

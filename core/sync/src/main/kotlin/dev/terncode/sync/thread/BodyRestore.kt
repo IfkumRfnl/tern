@@ -1,8 +1,9 @@
-// Ported from T3 Code packages/shared/src/orchestrationV2DedupedBodies.ts at 58a4e59 (MIT, see NOTICE).
+// Ported from T3 Code packages/shared/src/orchestrationV2DedupedBodies.ts at 7a93e6fa (MIT, see NOTICE).
 package dev.terncode.sync.thread
 
 import dev.terncode.protocol.model.AssistantMessageItem
 import dev.terncode.protocol.model.Checkpoint
+import dev.terncode.protocol.model.CheckpointFile
 import dev.terncode.protocol.model.CheckpointItem
 import dev.terncode.protocol.model.Message
 import dev.terncode.protocol.model.Subagent
@@ -15,7 +16,7 @@ import dev.terncode.protocol.model.Visibility
 /**
  * The server blanks the body of an item whose record already carries it and marks the field; here it is copied back. The
  * items are fresh from the decoder and nobody else has them, so they are completed in place. A marked body whose record
- * is missing, or is itself still marked, stays blank and marked.
+ * is missing or blank stays blank and marked; one that is completed from a shortened record stays marked.
  */
 internal object BodyRestore {
     interface Source {
@@ -34,36 +35,43 @@ internal object BodyRestore {
                 item.text = it.text
                 item.textOmitted = false
             }
-            is CheckpointItem -> if (item.filesOmitted) source.checkpoint(item.checkpointId)?.let {
-                item.files = it.files
-                item.filesOmitted = false
-            }
+            is CheckpointItem -> if (item.filesOmitted) source.checkpoint(item.checkpointId)?.let { checkpoint(item, it.files) }
             is SubagentItem -> if (item.promptOmitted || item.resultOmitted) source.subagent(item.subagentId)?.let { subagentItem(item, it) }
             else -> Unit
         }
     }
 
     private fun subagentItem(item: SubagentItem, from: Subagent) {
-        if (item.promptOmitted && !from.promptOmitted) {
+        if (item.promptOmitted && item.prompt.isEmpty() && from.prompt.isNotEmpty()) {
             item.prompt = from.prompt
-            item.promptOmitted = false
+            item.promptOmitted = from.promptOmitted
         }
-        if (item.resultOmitted && !from.resultOmitted) {
+        if (item.resultOmitted && item.result == null && from.result != null) {
             item.result = from.result
-            item.resultOmitted = false
+            item.resultOmitted = from.resultOmitted
         }
+    }
+
+    /** The record may hold fewer files than there were: then the item says how many are missing. */
+    private fun checkpoint(item: CheckpointItem, files: List<CheckpointFile>) {
+        val total = item.filesTotal?.count
+        if (files.isEmpty() && total != null && total > 0) return
+        item.files = files
+        if (total != null && files.size < total) return
+        item.filesOmitted = false
+        item.filesTotal = null
     }
 
     /** For a repeated `subagent.updated`, whose [previous] was sent earlier on this stream. */
     fun subagent(value: Subagent, previous: Subagent?) {
         if (previous == null) return
-        if (value.promptOmitted && !previous.promptOmitted) {
+        if (value.promptOmitted && value.prompt.isEmpty() && previous.prompt.isNotEmpty()) {
             value.prompt = previous.prompt
-            value.promptOmitted = false
+            value.promptOmitted = previous.promptOmitted
         }
-        if (value.resultOmitted && !previous.resultOmitted) {
+        if (value.resultOmitted && value.result == null && previous.result != null) {
             value.result = previous.result
-            value.resultOmitted = false
+            value.resultOmitted = previous.resultOmitted
         }
     }
 

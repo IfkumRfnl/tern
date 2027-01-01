@@ -19,7 +19,6 @@ import dev.terncode.feature.composer.model.SendMode
 import dev.terncode.feature.composer.model.SendState
 import dev.terncode.feature.composer.model.offersAllow
 import dev.terncode.feature.composer.model.sendLine
-import dev.terncode.feature.composer.model.showsItself
 import dev.terncode.feature.composer.sync.OutgoingText
 import dev.terncode.feature.composer.sync.Payloads
 import dev.terncode.feature.composer.sync.PendingRequests
@@ -69,7 +68,7 @@ class SyncAdapterTest {
         assertEquals(listOf("ternFake"), sandbox.catalog.instances.map { it.id })
         assertEquals("Tern fake agent", sandbox.catalog.instances.single().name)
         assertTrue(sandbox.catalog.instances.single().ready)
-        assertEquals(listOf("tern-fast", "tern-deep"), sandbox.catalog.models.map { it.key.model })
+        assertEquals(listOf("tern-fast", "tern-deep", "default"), sandbox.catalog.models.map { it.key.model })
         val effort = sandbox.catalog.models.first().options.single() as SelectOption
         assertEquals(OptionRole.Reasoning, effort.role)
         assertEquals("low", effort.current)
@@ -87,13 +86,13 @@ class SyncAdapterTest {
         val set = after("""{"version":1,"type":"settingsUpdated","payload":{"settings":{"favorites":[{"provider":"ternFake","model":"tern-deep"},{"model":"x"}],"defaultRuntimeMode":"auto","defaultModelSelection":{"instanceId":"ternFake","model":"tern-deep","options":[{"id":"effort","value":"high"}]},"providerModelPreferences":{"ternFake":{"hiddenModels":["tern-fast"],"modelOrder":["tern-deep"]}}}}}""")
         assertEquals(listOf(ModelKey("ternFake", "tern-deep")), set.favorites)
         assertEquals(setOf(ModelKey("ternFake", "tern-fast")), set.hidden)
-        assertEquals(listOf("tern-deep", "tern-fast"), set.catalog.models.map { it.key.model })
+        assertEquals(listOf("tern-deep", "tern-fast", "default"), set.catalog.models.map { it.key.model })
         assertEquals(Access.Auto, set.defaults.access)
         assertEquals(ModelSelection("ternFake", "tern-deep", listOf(OptionSelection("effort", "high"))), set.defaults.model)
         assertTrue(set.catalog.instances.single().ready)
 
         val delta = after("""{"version":1,"type":"providerStatusDeltas","payload":{"providers":[{"instanceId":"ternFake","driver":"acpRegistry","enabled":true,"installed":true,"status":"error"},{"instanceId":"new","driver":"codex","enabled":true}]}}""")
-        assertEquals(listOf("tern-fast", "tern-deep"), delta.catalog.models.map { it.key.model }, "the lists it already had")
+        assertEquals(listOf("tern-fast", "tern-deep", "default"), delta.catalog.models.map { it.key.model }, "the lists it already had")
         assertFalse(delta.catalog.instances.single().ready)
         assertEquals(listOf("ternFake"), delta.catalog.instances.map { it.id }, "one that was never held cannot be rebuilt")
         assertSame(sandbox, after("""{"version":1,"type":"keybindingsUpdated","payload":{}}"""))
@@ -103,7 +102,7 @@ class SyncAdapterTest {
 
     @Test
     fun `a default that is gone is not chosen, nor one that is hidden`() {
-        val gone = sandbox.after(ServerCatalog.parse("""{"type":"settingsUpdated","payload":{"settings":{"defaultModelSelection":{"instanceId":"ternFake","model":"old"},"providerModelPreferences":{"ternFake":{"hiddenModels":["tern-fast"]}}}}}"""))
+        val gone = sandbox.after(ServerCatalog.parse("""{"type":"settingsUpdated","payload":{"settings":{"defaultModelSelection":{"instanceId":"ternFake","model":"old"},"providerModelPreferences":{"ternFake":{"hiddenModels":["tern-fast","default"]}}}}}"""))
         assertEquals("tern-deep", gone.defaults.model.model)
     }
 
@@ -136,9 +135,10 @@ class SyncAdapterTest {
     /** The events of a recorded thread stream, as they came. */
     private fun recording(name: String): List<String> = File(fixtures, "sessions/$name.jsonl").readLines().flatMap { line ->
         val text = Json.parseToJsonElement(line).jsonObject["text"]?.jsonPrimitive?.contentOrNull ?: return@flatMap emptyList()
-        if (!text.startsWith("{") || "\"kind\":\"event\"" !in text) return@flatMap emptyList()
-        val values = Json.parseToJsonElement(text).jsonObject["values"] as? JsonArray ?: return@flatMap emptyList()
-        values.map { it.toString() }
+        if ("\"kind\":\"event\"" !in text) return@flatMap emptyList()
+        val message = Json.parseToJsonElement(text)
+        val frames = if (message is JsonArray) message.map { it.jsonObject } else listOf(message.jsonObject)
+        frames.flatMap { frame -> (frame["values"] as? JsonArray).orEmpty().map { it.toString() } }
     }.filter { "\"kind\":\"event\"" in it }
 
     @Test
@@ -151,7 +151,7 @@ class SyncAdapterTest {
             approvals++
             assertEquals(ApprovalKind.Command, r.kind)
             assertEquals("harbour publish --dry-run", r.text)
-            assertTrue(r.offer.live && showsItself(r) && offersAllow(r))
+            assertTrue(r.offer.live && offersAllow(r))
         }
         assertTrue(approvals > 0)
         assertEquals(emptyList<Any>(), thread.pending(), "answered in the end")
@@ -187,10 +187,9 @@ class SyncAdapterTest {
     }
 
     @Test
-    fun `without its words nothing can be allowed, and what is gone cannot be answered`() {
+    fun `it is there before its words are, and what is gone cannot be answered`() {
         val bare = events(request("command")).pending().single() as ApprovalRequest
         assertEquals("", bare.text)
-        assertFalse(showsItself(bare))
         val gone = events(request("command").replace("\"live\"", "\"not_resumable\"")).pending().single() as ApprovalRequest
         assertFalse(gone.offer.live)
         assertEquals(emptyList<Any>(), events(request("auth_refresh")).pending())
@@ -266,51 +265,38 @@ class SyncAdapterTest {
 
     private fun sent(
         status: OutboxStatus, message: String? = "m1", payload: String = """{"type":"message.dispatch","text":"hello"}""", refusal: String? = null, canDiscard: Boolean = false,
-        mayHaveArrived: Boolean = false,
-    ) = OutboxItem(OutboxCommand("c-$status-$message", "t", message, payload), status, refusal, canDiscard, mayHaveArrived)
+    ) = OutboxItem(OutboxCommand("c-$status-$message", "t", message, payload), status, refusal, canDiscard, mayHaveArrived = false)
 
     private val online = SendWeather(true)
 
     @Test
-    fun `every state of the outbox in the words of decisions 008 and 011`() {
-        fun state(s: OutboxStatus, weather: SendWeather = online, can: Boolean = false, may: Boolean = false) = SentCommands.stateOf(sent(s, canDiscard = can, mayHaveArrived = may), weather)
+    fun `every state of the outbox in words`() {
+        fun state(s: OutboxStatus, weather: SendWeather = online) = SentCommands.stateOf(sent(s), weather)
         assertEquals(SendState.Sending, state(OutboxStatus.Queued))
         assertEquals(SendState.Waiting, state(OutboxStatus.Queued, SendWeather(false)), "it has not left the phone")
         assertEquals(SendState.Sending, state(OutboxStatus.InFlight))
         assertEquals(SendState.Sent, state(OutboxStatus.Acked))
         assertEquals(SendState.Retrying, state(OutboxStatus.Unknown))
         assertEquals(SendState.Unknown, state(OutboxStatus.Unknown, SendWeather(false)))
-        assertEquals(SendState.Unknown, state(OutboxStatus.Unknown, SendWeather(false) { true }), "offline nothing is looked for")
-        assertEquals(SendState.Unproven, state(OutboxStatus.Unknown, SendWeather(true) { it == "m1" }))
-        assertEquals(SendState.Unfindable, state(OutboxStatus.Unknown, can = true, may = true))
-        assertEquals(SendState.NotDelivered, state(OutboxStatus.NotDelivered, can = true))
-        assertEquals(SendState.Unfindable, state(OutboxStatus.NotDelivered, can = true, may = true), "it may have arrived, so it is not `not delivered`")
+        assertEquals(SendState.NotDelivered, state(OutboxStatus.NotDelivered))
         assertEquals(SendState.NotSent, state(OutboxStatus.NotSent))
         assertEquals(SendState.Refused, state(OutboxStatus.Rejected))
-        assertEquals(SendState.Unfindable, state(OutboxStatus.Rejected, can = true, may = true))
         assertEquals(SendState.Unreadable, state(OutboxStatus.Unreadable))
         assertNull(state(OutboxStatus.Confirmed))
-        // "Not delivered" comes from one state only.
-        for (s in OutboxStatus.entries - OutboxStatus.NotDelivered) assertTrue(state(s) != SendState.NotDelivered, s.name)
     }
 
     @Test
-    fun `edit only where the outbox would give the words back and nothing may have arrived`() {
-        fun edits(s: OutboxStatus, can: Boolean, may: Boolean) = SentCommands.messages(listOf(sent(s, canDiscard = can, mayHaveArrived = may)), online, "default").single().let { m -> sendLine(m.state, m.note, m.canEdit)!!.edit }
-        assertTrue(edits(OutboxStatus.Rejected, can = true, may = false))
-        assertFalse(edits(OutboxStatus.Rejected, can = false, may = false), "the thread was not looked up yet")
-        assertFalse(edits(OutboxStatus.Rejected, can = true, may = true))
-        assertTrue(edits(OutboxStatus.NotDelivered, can = true, may = false))
-        assertFalse(edits(OutboxStatus.NotDelivered, can = false, may = false))
-        for (can in listOf(true, false)) for (may in listOf(true, false)) assertFalse(edits(OutboxStatus.Unknown, can, may))
+    fun `edit only where the outbox would give the words back`() {
+        fun edits(s: OutboxStatus, can: Boolean) = SentCommands.messages(listOf(sent(s, canDiscard = can)), online, "default").single().let { m -> sendLine(m.state, m.note, m.canEdit)!!.edit }
+        for (s in listOf(OutboxStatus.Rejected, OutboxStatus.NotDelivered, OutboxStatus.Unknown)) for (can in listOf(true, false)) assertEquals(can, edits(s, can), "$s")
     }
 
     @Test
     fun `messages after a start come from the outbox alone`() {
         val items = listOf(sent(OutboxStatus.Unknown), sent(OutboxStatus.Queued, null, """{"type":"run.interrupt"}"""), sent(OutboxStatus.Unreadable, "m2", "{{{"), sent(OutboxStatus.Rejected, "m3", refusal = "no such model"))
-        val shown = SentCommands.messages(items, SendWeather(false), "plan")
+        val shown = SentCommands.messages(items, SendWeather(false, "Desk"), "plan")
         assertEquals(listOf("m1" to "hello", "m2" to "", "m3" to "hello"), shown.map { it.id to it.draft.text })
-        assertEquals(listOf("", "", "no such model"), shown.map { it.note })
+        assertEquals(listOf("Desk", "", "no such model"), shown.map { it.note })
         assertTrue(shown.all { it.interactionMode == "plan" })
     }
 
@@ -326,7 +312,6 @@ class SyncAdapterTest {
         assertEquals(SendState.NotSent, shown(OutboxStatus.NotSent, can = true).state)
         assertEquals(SendState.Sending, shown(OutboxStatus.Unknown).state, "the message itself has not left")
         assertEquals(SendState.Waiting, shown(OutboxStatus.Unknown, weather = SendWeather(false)).state)
-        assertEquals(SendState.Unproven, shown(OutboxStatus.Unknown, weather = SendWeather(true) { true }).state)
         for (s in OutboxStatus.entries) assertFalse(SentCommands.isOver(sent(s, null, """{"type":"thread.create"}""")), "its message speaks for it: $s")
     }
 

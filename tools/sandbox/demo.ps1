@@ -24,7 +24,6 @@ switch ($Cmd) {
   'pair' { Show-Pairing; break }
   'up' {
     $running = (Invoke-Sandbox status | Select-Object -First 1) -like 'running*'
-    if (-not (Test-Path "$Sb\dist\0.1.14-nightly.20261205.5766\t3.exe")) { Invoke-Sandbox install }
     # What runs (a working helper, an open question) does not outlive the server, so a server that has to start is seeded anew.
     if ($Fresh -or -not $running -or -not (Test-Path $Manifest)) {
       Invoke-Sandbox proxy stop | Out-Null

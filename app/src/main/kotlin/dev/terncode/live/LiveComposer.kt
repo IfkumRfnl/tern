@@ -56,7 +56,7 @@ internal fun activeRun(runs: List<Run>): Run? = runs.lastOrNull { it.status == R
  * machine says comes from its sync thread. Both change the parts below under one lock and then make the state anew, which
  * is a few objects.
  */
-internal class LiveComposer(private val backend: Backend, private val key: ThreadKey, private val patience: Long = LONG) : ComposerSource, AutoCloseable {
+internal class LiveComposer(private val backend: Backend, private val key: ThreadKey) : ComposerSource, AutoCloseable {
     private val env = key.environmentId
     private val id = key.threadId
     private val draftKey = Drafts.key(env, id)
@@ -109,9 +109,6 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
     private var data: dev.terncode.sync.thread.ThreadData? = null
     private var recheck: dev.terncode.sync.Cancellable? = null
 
-    /** Since when a message has been uncertain on a connection that stands. */
-    private val uncertainSince = HashMap<String, Long>()
-
     // Initialize all state before building the first frame. A watch can call back as soon as it is registered.
     private val flow = MutableStateFlow(build())
     private val open = ArrayList<AutoCloseable>()
@@ -162,11 +159,7 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
 
     private inner class Feed : MachineWatcher {
         override fun status(machine: Machine) {
-            change {
-                isOnline = machine.isOnline
-                uncertainSince.clear()
-            }
-            watchUncertain(machine)
+            change { isOnline = machine.isOnline }
         }
 
         override fun catalog(machine: Machine) {
@@ -184,18 +177,7 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
                 if (refused) access = null
                 if (accessCommand == commandId && machine.commandStatus(commandId) == null) accessCommand = null
             }
-            watchUncertain(machine)
         }
-    }
-
-    /** After a while of looking without a proof the user may have the same message sent again. Sync thread. */
-    private fun watchUncertain(machine: Machine) {
-        val uncertain = if (machine.isOnline) items.filter { it.status == OutboxStatus.Unknown }.map { it.command.messageId ?: it.command.commandId }.toSet() else emptySet()
-        val new = synchronized(lock) {
-            uncertainSince.keys.retainAll(uncertain)
-            uncertain.filter { uncertainSince.putIfAbsent(it, System.currentTimeMillis()) == null }
-        }
-        if (new.isNotEmpty()) machine.sync.after(patience + 100) { publish() }
     }
 
     private fun listen() = suggestions.listen(synchronized(lock) { !isClosed && thread.hasRuns && PromptSuggestions.isOn(catalog) })
@@ -257,7 +239,7 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
         val run = RunSettings(model ?: base.model, access ?: base.access)
         val switching = if (thread.hasRuns) ProviderSwitch.Handoff else ProviderSwitch.Free
         val machine = backend.inbox.environment(env)?.name.orEmpty()
-        val weather = SendWeather(isOnline, machine) { m -> uncertainSince[m]?.let { System.currentTimeMillis() - it >= patience } == true }
+        val weather = SendWeather(isOnline, machine)
         val sent = SentCommands.messages(items, weather, thread.interactionMode)
         val ids = sent.mapTo(HashSet()) { it.id }
         val outgoing = sent.map { withFiles(keepDraft(it)) } + (if (isOutboxSeen) sends.waiting else sends.all).filter { it.id !in ids }.map(::withFiles)
@@ -370,7 +352,7 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
             is ComposerAction.Retry -> if (items.any { it.command.messageId == action.messageId } || !sends.again(action.messageId)) orders.retry(action.messageId)
             is ComposerAction.TakeBack -> flow.value.outgoing.firstOrNull { it.id == action.messageId }.let { orders.takeBack(action.messageId, it?.draft, it?.attachments.orEmpty()) }
             is ComposerAction.Took -> took(action.id)
-            is ComposerAction.Discard -> orders.discard(action.messageId, flow.value.outgoing.firstOrNull { it.id == action.messageId }?.state in MAY_BE_THERE)
+            is ComposerAction.Discard -> orders.discard(action.messageId)
             is ComposerAction.FindMentions -> mentions.find(action.query, place(), action.pulls)
             is ComposerAction.Attach -> mentions.attach(action, key)
             ComposerAction.FreshSession -> change { isFresh = true }
@@ -483,12 +465,6 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
 
         /** Ten milliseconds on the isolated server, three times measured; a network may part them more. */
         const val WORDS_COME = 400L
-
-        /** As long as the core itself goes on with repeats and pages of a look-up. */
-        const val LONG = 45_000L
-
-        /** Where the user is told that it may have been delivered. */
-        val MAY_BE_THERE = setOf(SendState.Unfindable, SendState.Unreadable)
         val ENDED = setOf(OutboxStatus.Rejected, OutboxStatus.NotSent, OutboxStatus.NotDelivered)
     }
 }

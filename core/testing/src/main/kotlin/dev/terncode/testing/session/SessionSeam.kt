@@ -33,9 +33,6 @@ interface EnvironmentUnderTest {
 
     fun retry(commandId: String)
 
-    /** "Send the same message again". 011.1 */
-    fun sendAgain(commandId: String): Unit = laterRound("sendAgain")
-
     fun discard(commandId: String): Boolean
 
     /** The server's answer to a command, perhaps late. */

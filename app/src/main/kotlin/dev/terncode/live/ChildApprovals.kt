@@ -3,14 +3,12 @@
 // (MIT, see NOTICE).
 package dev.terncode.live
 
+import dev.terncode.feature.cards.ApprovalChoice
 import dev.terncode.feature.cards.CardAnswer
 import dev.terncode.feature.cards.ThreadCard
 import dev.terncode.feature.composer.model.ApprovalRequest
+import dev.terncode.feature.composer.model.approvalOptions
 import dev.terncode.feature.composer.model.approvalTitle
-import dev.terncode.feature.composer.model.hasNoWords
-import dev.terncode.feature.composer.model.offersAllow
-import dev.terncode.feature.composer.model.offersDeny
-import dev.terncode.feature.composer.model.showsItself
 import dev.terncode.feature.composer.sync.PendingRequests
 import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.feature.thread.model.AskingChild
@@ -92,19 +90,18 @@ internal class ChildApprovals(private val backend: Backend, private val key: Thr
         changed()
     }
 
-    /** Allow only where the card shows all that is allowed; else the child's own card decides it. */
     private fun cardOf(child: AskingChild, r: ApprovalRequest) = ThreadCard.ChildApproval(
         "child:${child.threadId}:${r.id}", child.threadId, r.id, child.title.ifEmpty { "Untitled thread" }, approvalTitle(r), r.why, r.text,
-        allow = offersAllow(r) && !hasNoWords(r) && showsItself(r), deny = offersDeny(r),
+        if (r.offer.live) approvalOptions(r).map { ApprovalChoice(it.decision.wire, it.label) } else emptyList(),
+        approvalOptions(r).firstNotNullOfOrNull { it.warning },
     )
 
     /** `runtime-request.respond` on the child's thread; null when the machine took it. */
     suspend fun answer(card: ThreadCard, answer: CardAnswer.Decide): String? {
         val c = card as? ThreadCard.ChildApproval ?: return null
-        if (answer.accept && !c.allow) return "Open the thread to review it"
         val no = backend.calls(key.environmentId).order("runtime-request.respond", c.threadId) {
             put("requestId", c.requestId)
-            put("decision", if (answer.accept) "accept" else "decline")
+            put("decision", answer.decision)
         }
         if (no == null) backend.on(key.environmentId, {}) {
             decided += c.id

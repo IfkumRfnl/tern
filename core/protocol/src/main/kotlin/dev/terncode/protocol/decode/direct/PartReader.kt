@@ -126,6 +126,7 @@ internal object PartReader {
         var name: String? = null
         var mime: String? = null
         var size: Long? = null
+        var full: Long? = null
         var source: RawJson? = null
         r.members {
             when (it) {
@@ -134,11 +135,13 @@ internal object PartReader {
                 Keys.NAME -> name = r.stringOrNull()
                 Keys.MIME_TYPE -> mime = r.stringOrNull()
                 Keys.SIZE_BYTES -> size = r.longOrNull()
+                // A file over the cap of older clients says the cap, and how long it is here (T3 chatAttachment.ts).
+                Keys.FULL_SIZE_BYTES -> full = r.longOrNull()
                 Keys.SOURCE -> source = r.rawOrNull()
                 else -> r.skip()
             }
         }
-        return Attachment(id, type, name, mime, size, source)
+        return Attachment(id, type, name, mime, full ?: size, source)
     }
 
     fun planStep(r: JsonReader): PlanStep {

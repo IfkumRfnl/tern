@@ -71,11 +71,11 @@ class ReducerTest {
     }
 
     @Test
-    fun `new rows of a page go just before the next row both have`() {
+    fun `new rows of a page that reaches into what is held go where their ordinals say`() {
         val data = reducer(snapshot()).data!!
         val merged = HistoryMerge.merge(data, page(20 to item(20), 2 to item(2)), null)
-        assertEquals(listOf("item-1", "item-20", "item-2", "item-3"), merged.rows.map { it.sourceItemId })
-        assertTrue(merged.rows[2] === data.rows[1])
+        assertEquals(listOf("item-1", "item-2", "item-3", "item-20"), merged.rows.map { it.sourceItemId })
+        assertTrue(merged.rows[1] === data.rows[1])
     }
 
     @Test
@@ -84,15 +84,15 @@ class ReducerTest {
         val held = item(8)
         val data = reducer(snapshot().replace("\"turnItems\":[", "\"turnItems\":[$card,$held,")).data!!
         val merged = HistoryMerge.merge(data, page(9 to card.replace("waiting", "completed"), 8 to held), null)
-        assertEquals(listOf("item-9", "item-1", "item-2", "item-3"), merged.rows.map { it.sourceItemId })
-        assertEquals("waiting", merged.rows[0].item.status.wire)
+        assertEquals(listOf("item-1", "item-2", "item-3", "item-9"), merged.rows.map { it.sourceItemId })
+        assertEquals("waiting", merged.rows[3].item.status.wire)
     }
 
     @Test
     fun `a page does not bring rolled back rows back`() {
         val data = reducer(snapshot(runs = run() + "," + run("run-2", "rolled_back"))).data!!
         val merged = HistoryMerge.merge(data, page(20 to late(20, "run-2"), 21 to item(21)), null)
-        assertEquals(listOf("item-21", "item-1", "item-2", "item-3"), merged.rows.map { it.sourceItemId })
+        assertEquals(listOf("item-1", "item-2", "item-3", "item-21"), merged.rows.map { it.sourceItemId })
     }
 
     /** Printed by Node's `localeCompare` (tools/toolchain, ICU root), see the report of T-0102. */

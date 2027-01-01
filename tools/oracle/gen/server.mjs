@@ -34,7 +34,10 @@ export const rawUnchecked = (value) => JSON.stringify(value);
 export class Server {
   constructor(parts = {}, sequence = 100) {
     const visible = parts.visibleTurnItems ?? (parts.turnItems ?? []).map((item) => row(item));
-    this.projection = projectionCodec.decode({ ...EMPTY, thread: E.thread(), updatedAt: E.at(sequence), ...parts, visibleTurnItems: numbered(visible) });
+    const decoded = projectionCodec.decode({ ...EMPTY, thread: E.thread(), updatedAt: E.at(sequence), ...parts, visibleTurnItems: numbered(visible) });
+    // A row and its item are one object, as on a real server: T3 tells by identity which items a snapshot can leave out.
+    const shown = new Map(decoded.visibleTurnItems.filter((r) => r.sourceThreadId === decoded.thread.id).map((r) => [r.item.id, r.item]));
+    this.projection = { ...decoded, turnItems: decoded.turnItems.map((item) => shown.get(item.id) ?? item) };
     this.sequence = sequence;
   }
 

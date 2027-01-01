@@ -20,7 +20,7 @@ async function settle() { for (let i = 0; i < TURNS; i++) await new Promise((res
 const nothing = () => Effect.void;
 const none = () => Effect.succeedNone;
 const cacheStore = Persistence.EnvironmentCacheStore.of({ loadShell: none, saveShell: nothing, loadThread: none, saveThread: nothing,
-  removeThread: nothing, loadServerConfig: none, saveServerConfig: nothing, loadVcsRefs: none, saveVcsRefs: nothing, removeVcsRefs: nothing,
+  saveThreadIfNewer: () => Effect.succeed(false), removeThread: nothing, loadServerConfig: none, saveServerConfig: nothing, loadVcsRefs: none, saveVcsRefs: nothing, removeVcsRefs: nothing,
   clearVcsRefs: nothing, clear: nothing });
 
 class Session {
@@ -128,6 +128,8 @@ export class ShellSession extends Session {
 
   open() {
     return this.start(shell.makeEnvironmentShellState().pipe(
+      Effect.provideService(threads.EnvironmentThreads, threads.EnvironmentThreads.of({ changes: () => Stream.empty,
+        loadEarlier: () => Effect.succeed({ _tag: 'noop' }), forget: nothing })),
       Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, { load: none })));
   }
 

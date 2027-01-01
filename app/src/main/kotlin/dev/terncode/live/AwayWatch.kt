@@ -154,7 +154,8 @@ class WatchService : Service() {
         private const val ID = 7
 
         @Volatile
-        private var isUp = false
+        var isUp = false
+            private set
 
         @Volatile
         private var last = "Connecting"

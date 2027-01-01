@@ -4,7 +4,6 @@ import { SandboxClient } from './rpc.mjs';
 const client = new SandboxClient(process.argv[2]);
 await client.pair(process.env.TERN_PAIRING);
 await client.connect();
-await client.request('server.updateSettings', { patch: { linkedEnvironmentsEnabled: true } });
 const made = await fetch(`${process.argv[2]}/api/auth/pairing-token`, {
   method: 'POST', headers: { authorization: `Bearer ${client.bearer}`, 'content-type': 'application/json' },
   body: JSON.stringify({ label: 'T3 Code link', access: 'auto', purpose: 'peer-link' }),

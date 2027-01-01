@@ -19,9 +19,11 @@ internal class OutboxPump(private val ports: OutboxPorts, private val book: Outb
     var connection = 0
         private set
 
+    /** What failed while the machine was not there says nothing about it now (T3's `onInputs`). */
     fun connected() {
         isConnected = true
         connection++
+        for (entry in book.all.toList()) if (entry.failures > 0) book.note(entry.with { endPause() })
     }
 
     fun disconnected() {
@@ -47,17 +49,16 @@ internal class OutboxPump(private val ports: OutboxPorts, private val book: Outb
 
     private fun grow(lane: OutboxLane, now: Moment) {
         for (entry in lane.entries.toList()) {
+            if (!entry.isUrgent) continue
             if (entry.isTooOld(now)) book.happened(entry.with { status = NotSent })
             else if (isUnheardOf(entry, lane) && entry.age(now) > UNHEARD) book.happened(entry.with { status = AnsweredElsewhere })
             // As before the Retry: it was looked up then, and nothing was sent since.
             else if (entry.isRetryWaiting && entry.retriedAge(now) > WINDOW) book.happened(entry.with { status = NotDelivered; retriedAt = 0 })
-            // As before the tap: nothing goes out by itself any more.
-            else if (entry.isTapped && entry.retriedAge(now) > WINDOW) book.happened(entry.with { isTapped = false; overtaken = true })
-            else if (isOver(entry, lane, now) && settlesIn(entry, lane, now) <= 0) book.happened(entry.with { status = NotDelivered; retriedAt = 0; isTapped = false })
+            else if (isOver(entry, lane, now) && settlesIn(entry, lane, now) <= 0) book.happened(entry.with { status = NotDelivered; retriedAt = 0 })
         }
     }
 
-    /** Looked for as far back as it must be, not there, and it does not go out again. */
+    /** Looked for, not there, and it does not go out again. */
     private fun isOver(entry: OutboxEntry, lane: OutboxLane, now: Moment) =
         entry.status == Unknown && entry.isProvenAbsent && isConnected && isLookedUp(entry, lane) && !mayGoAgain(entry, lane, now)
 
@@ -67,39 +68,34 @@ internal class OutboxPump(private val ports: OutboxPorts, private val book: Outb
      */
     private fun settlesIn(entry: OutboxEntry, lane: OutboxLane, now: Moment) = maxOf(entry.lastElapsed, lane.lookedAt) + SETTLING - now.elapsed
 
-    /** The next command of the thread, if it may go. What cannot be proven to be absent holds nothing up (docs/decisions/011). */
+    /**
+     * The next command of the thread, if it may go. Messages, and what makes a thread, go as in T3 (apps/mobile
+     * `createThreadOutboxDelivery` at 7a93e6fa, MIT, see NOTICE): the first of them again and again, the same under the same
+     * id, until the server answers, and those behind it wait. The server has a receipt of each id and does it once, so
+     * nothing has to be looked up before. Only an urgent one, which would come too late, is looked up and given up.
+     */
     private fun sendNext(lane: OutboxLane) {
         val now = ports.now
         val open = lane.entries.filter { it.isUnresolved }
-        // Whatever may have been sent must be looked up before anything goes out.
-        val unseen = open.filter { it.status == Unknown && !isLookedUp(it, lane) }
-        if (unseen.isNotEmpty()) {
-            if (isWantedBlindly(open.first(), lane, now) && unseen.size == 1) send(open.first(), emptyList()) else look(lane, unseen)
-            return
-        }
-        if (lane.mustLook && !lane.cannotLook && open.isNotEmpty()) return look(lane)
+        if (lane.mustLook && !lane.cannotLook && open.any { it.isUrgent }) return look(lane)
         var isHeld = false
         for ((at, entry) in open.withIndex()) when {
             isHeld && !entry.isUrgent -> Unit
             entry.status == Queued -> {
                 if (isUnheardOf(entry, lane)) return
                 val payload = if (entry.everSent) entry.command.payload else ports.ready(entry.command)
-                if (payload != null) return send(if (payload == entry.command.payload) entry else entry.with { command = command.copy(payload = payload) }, open.take(at).filter { it.status != Queued })
+                if (payload != null) return send(if (payload == entry.command.payload) entry else entry.with { command = command.copy(payload = payload) }, open.take(at))
                 isHeld = true
             }
+            !entry.isUrgent -> if (entry.pauseLeft(now) == 0L) return send(entry, open.take(at)) else isHeld = true
+            !isLookedUp(entry, lane) -> if (!lane.cannotLook) return look(lane, listOf(entry))
             mayGoAgain(entry, lane, now) -> return send(entry, open.take(at))
             !holdsNothingUp(entry, lane, now) -> return
         }
     }
 
-    /** The user asked for the identical command, and nobody can look whether it is there. */
-    private fun isWantedBlindly(entry: OutboxEntry, lane: OutboxLane, now: Moment) = entry.isTapped && lane.cannotLook && mayGoAgain(entry, lane, now)
-
-    /** Nothing more is done about it by itself, so what is behind it may pass. A thread that is perhaps being made is waited for. */
-    private fun holdsNothingUp(entry: OutboxEntry, lane: OutboxLane, now: Moment): Boolean = when {
-        entry.effect == Effect.Create -> false
-        else -> entry.overtaken || lane.isGone || entry.clockAge(now) > WINDOW
-    }
+    /** Nothing more is done about an urgent one by itself, so what is behind it may pass. */
+    private fun holdsNothingUp(entry: OutboxEntry, lane: OutboxLane, now: Moment): Boolean = entry.overtaken || lane.isGone || entry.clockAge(now) > WINDOW
 
     /** What may still be on its way on this very socket must be looked for on the next one: nothing is gained by asking on this. */
     private fun look(lane: OutboxLane, unseen: List<OutboxEntry>) {
@@ -110,21 +106,18 @@ internal class OutboxPump(private val ports: OutboxPorts, private val book: Outb
         guarded("ask for a thread") { ports.transport.wantsThread(lane.threadId) }
     }
 
-    /** In a thread that is not there only the command that makes it can be done. */
-    private fun mayGoAgain(entry: OutboxEntry, lane: OutboxLane, now: Moment) = entry.mayGoAgain(now) && (!lane.isGone || entry.makesThread)
+    /** In a thread that is not there nothing urgent can be done. */
+    private fun mayGoAgain(entry: OutboxEntry, lane: OutboxLane, now: Moment) = entry.mayGoAgain(now) && !lane.isGone
 
     /** The inbox can know of a request before its thread does. The answer waits for it a while, and so does what is behind it. */
     private fun isUnheardOf(entry: OutboxEntry, lane: OutboxLane) =
         entry.status == Queued && entry.effect is Effect.Request && lane.facts != null && !ends.isPending(entry, lane)
 
-    /** [passed]: those before it, which are never sent by themselves from now on. In one step: neither may be stored without the other. */
+    /** [passed]: those before it. The urgent ones among them are never sent by themselves from now on. In one step: neither may be stored without the other. */
     private fun send(entry: OutboxEntry, passed: List<OutboxEntry>) {
         val now = ports.now
         val sent = entry.with {
-            if (total++ == 0) {
-                firstServerAt = maxOf(ports.serverMillis() ?: 0, 0)
-                firstRollback = book.lane(command.threadId).facts?.rollback ?: ports.transport.keptRollback(command.threadId)
-            }
+            total++
             status = InFlight
             if (sends++ == 0) {
                 firstSentAt = now.wall
@@ -133,12 +126,11 @@ internal class OutboxPump(private val ports: OutboxPorts, private val book: Outb
             lastSentAt = now.wall
             lastElapsed = now.elapsed
             sentOn = connection
-            isTapped = false
             isProvenAbsent = false
             isReplyOver = false
         }
-        if (!book.storeBefore(sent, passed.filter { !it.overtaken }.map { it.with { overtaken = true } })) return
-        if (!guarded("send a command") { ports.transport.send(sent.command) }) book[sent.id]?.let { if (it.status == InFlight) book.note(it.with { status = Unknown }) }
+        if (!book.storeBefore(sent, passed.filter { it.isUrgent && it.status != Queued && !it.overtaken }.map { it.with { overtaken = true } })) return
+        if (!guarded("send a command") { ports.transport.send(sent.command) }) book[sent.id]?.let { if (it.status == InFlight) book.note(it.with { status = Unknown; if (!isUrgent) pause(now) }) }
     }
 
     // The clock
@@ -153,7 +145,7 @@ internal class OutboxPump(private val ports: OutboxPorts, private val book: Outb
 
     /** Also what may have been sent on this socket although the transport threw: only another socket can be looked up on. */
     private fun isAwaited(entry: OutboxEntry) =
-        isConnected && !entry.isReplyOver && (entry.status == InFlight || (entry.status == Unknown && entry.sentOn == connection))
+        isConnected && !entry.isReplyOver && (entry.status == InFlight || (entry.status == Unknown && entry.isUrgent && entry.sentOn == connection))
 
     /** When something changes if nothing else happens before. */
     fun wakeAt(now: Moment): Long? {
@@ -164,8 +156,9 @@ internal class OutboxPump(private val ports: OutboxPorts, private val book: Outb
 
     private fun wakeIn(entry: OutboxEntry, lane: OutboxLane, now: Moment): Long = when {
         isUnheardOf(entry, lane) -> UNHEARD + 1 - entry.age(now)
-        entry.status == Queued -> entry.lifetime + 1 - entry.age(now)
-        entry.isRetryWaiting || entry.isTapped -> WINDOW + 1 - entry.retriedAge(now)
+        !entry.isUrgent && entry.status == Unknown -> entry.pauseLeft(now).takeIf { isConnected && it > 0 } ?: NOTHING
+        entry.status == Queued -> if (entry.isUrgent) WINDOW + 1 - entry.age(now) else NOTHING
+        entry.isRetryWaiting -> WINDOW + 1 - entry.retriedAge(now)
         isAwaited(entry) -> OVERDUE + 1 - entry.sentAge(now)
         isOver(entry, lane, now) -> settlesIn(entry, lane, now)
         // From then on it holds nothing up.

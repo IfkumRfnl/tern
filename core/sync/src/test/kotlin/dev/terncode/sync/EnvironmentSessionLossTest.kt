@@ -32,7 +32,7 @@ class EnvironmentSessionLossTest {
     }
 
     @Test
-    fun `the waits grow to 4 seconds and stay there`() {
+    fun `the waits grow to 4 seconds and stay there for a while`() {
         assertEquals(listOf(250L, 500, 1_000, 2_000, 4_000, 4_000, 4_000, 4_000, 4_000), waits(SessionRig().started(), 9))
     }
 
@@ -67,7 +67,7 @@ class EnvironmentSessionLossTest {
 
     @Test
     fun `the network or the user ends a wait`() {
-        for (wake in listOf<(EnvironmentSession) -> Unit>({ it.networkChanged() }, { it.foreground() }, { it.retryNow() })) {
+        for (wake in listOf<(EnvironmentSession) -> Unit>({ it.networkChanged() }, { it.foreground() }, { it.retryNow() }, { it.wanted() })) {
             val rig = SessionRig().started()
             waits(rig, 6)
             rig.link.described.last().done(LinkAnswer.Failed(SessionProblem.Unreachable))
@@ -376,7 +376,7 @@ class EnvironmentSessionLossTest {
     }
 
     @Test
-    fun `a message of which nobody knows is looked up on the next socket, and goes again once if it is not there`() {
+    fun `a message of which nobody knows goes again on the next socket`() {
         val rig = up()
         val id = rig.send()
         val stale = rig.socket.replies.getValue(id)
@@ -386,9 +386,6 @@ class EnvironmentSessionLossTest {
         assertEquals(OutboxStatus.Unknown, rig.session.sync.status(id), "an answer of a socket that is gone")
         rig.clock.advance(250)
         rig.ready()
-        assertEquals(1, sent(rig).size, "not before the thread was looked at")
-        assertEquals("thread-1", rig.transport.threadRequests.last().threadId)
-        rig.synchronize(Synthetic.snapshot(items = 1))
         assertEquals(listOf(id, id), sent(rig))
         assertEquals(1, rig.link.sockets.flatMap { it.dispatched }.toSet().size, "the identical command")
         stale(OutboxReply.Refused("late"))
@@ -396,21 +393,7 @@ class EnvironmentSessionLossTest {
     }
 
     @Test
-    fun `a message that is there does not go again`() {
-        val rig = up()
-        val id = rig.send()
-        val message = rig.message(id)
-        rig.socket.events.closed()
-        rig.clock.advance(250)
-        rig.ready()
-        rig.synchronize(Synthetic.snapshot(sequence = 5, items = 1), Synthetic.event(6, "message.updated", Synthetic.message(1).replace("message-1", message)))
-        assertEquals(listOf(id), sent(rig))
-        assertTrue(rig.session.sync.isConfirmed(id))
-        assertTrue(rig.rows.rows.isEmpty())
-    }
-
-    @Test
-    fun `an answer that says nothing closes the socket, so that the message is looked up`() {
+    fun `an answer that says nothing closes the socket, so that the message goes again`() {
         val rig = up()
         val id = rig.send()
         rig.socket.replies.getValue(id)(null)
@@ -433,7 +416,7 @@ class EnvironmentSessionLossTest {
     }
 
     @Test
-    fun `a socket that throws when something is sent is closed, and the message is looked up`() {
+    fun `a socket that throws when something is sent is closed, and the message goes on the next`() {
         val rig = up()
         rig.socket.isBroken = true
         val id = rig.send()
@@ -443,7 +426,6 @@ class EnvironmentSessionLossTest {
         assertTrue(rig.socket.isClosed)
         rig.clock.advance(250)
         rig.ready()
-        rig.synchronize(Synthetic.snapshot(items = 1))
         assertEquals(listOf(id), sent(rig))
     }
 
@@ -503,15 +485,13 @@ class EnvironmentSessionLossTest {
     }
 
     @Test
-    fun `what a process that was killed left behind is looked up before it goes again`() {
+    fun `what a process that was killed left behind goes again`() {
         val rows = Rows()
         val first = SessionRig(rows = rows).started().apply { ready() }
         val id = first.send()
         assertFalse(rows.rows.isEmpty())
         val next = SessionRig(rows = rows).started()
         next.ready()
-        assertTrue(sent(next).isEmpty())
-        next.synchronize(Synthetic.snapshot(items = 1))
         assertEquals(listOf(id), sent(next))
     }
 }

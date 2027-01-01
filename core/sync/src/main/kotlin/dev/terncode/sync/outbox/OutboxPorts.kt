@@ -16,9 +16,6 @@ interface OutboxTransport {
 
     /** No reply for long after the last send, on a socket that looks alive. Close it: the command is then uncertain and is looked up. */
     fun replyOverdue(commandId: String) {}
-
-    /** The last rollback of a thread as it was kept, "" for none. Null: nothing was kept. Asked at a first send while the thread is not synchronized. */
-    fun keptRollback(threadId: String): String? = null
 }
 
 /**
@@ -55,8 +52,6 @@ class OutboxPorts(
     val listener: OutboxListener = OutboxListener { _, _ -> },
     /** What was caught: a listener or a transport that throws, a store that cannot write. */
     val problem: (what: String, Exception) -> Unit = { _, _ -> },
-    /** The clock of the server, and never later than it is. Null while it is not known: then only a whole history proves that something is absent. */
-    val serverMillis: () -> Long? = { null },
     /** Time that only goes forward, also while the device sleeps. What happens within one process is measured by it; a restart has only [nowMillis]. */
     val elapsedMillis: () -> Long = nowMillis,
     /**
@@ -104,7 +99,7 @@ sealed interface Effect {
 /**
  * What the user wants, once. [payload] builds the body from the ids the outbox gives it; it is called once. [isUrgent]:
  * when it could not be sent for two minutes it is not sent any more (an answer, an approval, Stop). Anything else is sent
- * for a day.
+ * until the server answers, however long that takes, as T3's app does it.
  */
 class NewCommand(
     val threadId: String,
@@ -136,15 +131,6 @@ interface ThreadFacts {
     fun hasMessage(messageId: String): Boolean
 
     fun isPending(requestId: String): Boolean
-
-    /**
-     * Whether a message that came in since [serverMillis] would be among those [hasMessage] knows. Null: since ever. That
-     * the stream is synchronized is no reason: it shows the newest rows only.
-     */
-    fun showsAllSince(serverMillis: Long?): Boolean
-
-    /** Which rollback the thread had last, "" if none: what it took away is in no history. */
-    val rollback: String get() = ""
 }
 
 /** What a refusal says about the command (docs/decisions/011.2). Which is which on the wire: `Refusals` in data/net. */

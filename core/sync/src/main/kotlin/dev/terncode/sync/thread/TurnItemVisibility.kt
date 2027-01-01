@@ -1,4 +1,4 @@
-// Ported from T3 Code packages/shared/src/orchestrationV2Timeline.ts at 58a4e59 (MIT, see NOTICE).
+// Ported from T3 Code packages/shared/src/orchestrationV2Timeline.ts at 7a93e6fa (MIT, see NOTICE).
 package dev.terncode.sync.thread
 
 import dev.terncode.protocol.model.InterruptRequestItem

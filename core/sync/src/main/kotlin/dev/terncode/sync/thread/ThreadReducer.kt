@@ -1,4 +1,4 @@
-// Ported from T3 Code packages/client-runtime/src/state/orchestrationV2Projection.ts at 58a4e59 (MIT, see NOTICE).
+// Ported from T3 Code packages/client-runtime/src/state/orchestrationV2Projection.ts at 7a93e6fa (MIT, see NOTICE).
 package dev.terncode.sync.thread
 
 import dev.terncode.protocol.model.AppThread
@@ -9,7 +9,6 @@ import dev.terncode.protocol.model.InterruptRequestItem
 import dev.terncode.protocol.model.Message
 import dev.terncode.protocol.model.ProviderThread
 import dev.terncode.protocol.model.ProviderTurn
-import dev.terncode.protocol.model.RawJson
 import dev.terncode.protocol.model.Run
 import dev.terncode.protocol.model.RunAttempt
 import dev.terncode.protocol.model.RunStatus
@@ -20,6 +19,9 @@ import dev.terncode.protocol.model.TurnItem
 import dev.terncode.protocol.model.UserMessageItem
 import dev.terncode.sync.list.Chunked
 import dev.terncode.sync.list.IdIndex
+import dev.terncode.sync.parseOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** A bounded window: the newest ordinal known to be in it. Absent for a complete timeline. */
 class PartialWindow(val latestLocalTurnOrdinal: Long?)
@@ -105,7 +107,7 @@ class ThreadReducer {
         val before = data ?: return false
         if (event.threadId != before.thread.id) return false
         when (val p = event.payload) {
-            is EventPayload.OfItem -> return applyItem(p.item, event.occurredAt, window)
+            is EventPayload.OfItem -> return applyItem(p.item, activity(event), window)
             is EventPayload.OfMessage -> upsert(RecordKind.Message, p.message, event)
             is EventPayload.OfRun -> applyRun(p.run, event)
             is EventPayload.OfAttempt -> applyAttempt(p.attempt, event)
@@ -128,8 +130,9 @@ class ThreadReducer {
 
     private fun applyRare(before: ThreadData, p: EventPayload, event: ThreadStreamItem.Event) {
         when (p) {
-            is EventPayload.OfProviderSession -> upsert(RecordKind.ProviderSession, p.session, event)
-            is EventPayload.SessionDetached -> detach(p.sessionId, event)
+            // That a session comes or goes is no activity, as on the server.
+            is EventPayload.OfProviderSession -> upsert(RecordKind.ProviderSession, p.session, before.updatedAt)
+            is EventPayload.SessionDetached -> detach(p.sessionId)
             is EventPayload.OfProviderThread -> applyProviderThread(p.thread, event)
             is EventPayload.OfProviderTurn -> applyProviderTurn(p.turn, event)
             is EventPayload.Visit -> setThread(before.thread.withVisit(p.lastVisitedAt, p.opens), before.updatedAt)
@@ -138,8 +141,11 @@ class ThreadReducer {
         }
     }
 
+    /** When the thread was last active, once [event] is in it. */
+    private fun activity(event: ThreadStreamItem.Event): String = if (event.cleanup) data?.updatedAt ?: event.occurredAt else event.occurredAt
+
     private fun touch(event: ThreadStreamItem.Event) {
-        data = data?.with(updatedAt = event.occurredAt)
+        data = data?.with(updatedAt = activity(event))
     }
 
     private fun setThread(thread: AppThread, updatedAt: String) {
@@ -154,21 +160,22 @@ class ThreadReducer {
             "thread.active-reordered", "thread.pull-request-synced", "thread.issue-synced" -> thread.updatedAt
             // Visits, tags and tool overrides are not activity.
             "thread.visited", "thread.tags-updated", "thread.tool-overrides-updated", "thread.marked-unread" -> before.updatedAt
-            else -> event.occurredAt
+            else -> activity(event)
         },
     )
 
-    private fun upsert(kind: RecordKind, record: Entity, event: ThreadStreamItem.Event) {
+    private fun upsert(kind: RecordKind, record: Entity, event: ThreadStreamItem.Event) = upsert(kind, record, activity(event))
+
+    private fun upsert(kind: RecordKind, record: Entity, updatedAt: String) {
         val before = data ?: return
         val list = before.records[kind]
         val at = indexes[kind.ordinal].find(list, record.id)
         if (at < 0) indexes[kind.ordinal].appended(record.id, list.size)
-        data = before.with(records = before.records.with(kind, if (at < 0) list + record else list.with(at, record)), updatedAt = event.occurredAt)
+        data = before.with(records = before.records.with(kind, if (at < 0) list + record else list.with(at, record)), updatedAt = updatedAt)
         changes.record(kind, record.id)
     }
 
-    private fun detach(id: String, event: ThreadStreamItem.Event) {
-        touch(event)
+    private fun detach(id: String) {
         val before = data ?: return
         val list = before.records[RecordKind.ProviderSession]
         val at = indexes[RecordKind.ProviderSession.ordinal].find(list, id)
@@ -181,16 +188,20 @@ class ThreadReducer {
     private fun applyProviderThread(thread: ProviderThread, event: ThreadStreamItem.Event) {
         upsert(RecordKind.ProviderThread, thread, event)
         val now = data ?: return
-        if (thread.appThreadId == now.thread.id && !thread.isQueuedPlaceholder && now.thread.activeProviderThreadId != thread.id) {
+        if (!event.cleanup && thread.appThreadId == now.thread.id && !thread.isQueuedPlaceholder && now.thread.activeProviderThreadId != thread.id) {
             setThread(now.thread.withActiveProviderThread(thread.id), now.updatedAt)
         }
     }
 
     /** Usage is sent once; an update without it must not take it away. */
     private fun applyProviderTurn(turn: ProviderTurn, event: ThreadStreamItem.Event) {
-        if (turn.tokenUsage == null) turn.tokenUsage = (find(RecordKind.ProviderTurn, turn.id) as ProviderTurn?)?.tokenUsage
+        if (turn.tokenUsage == null && !isCompacted(turn)) turn.tokenUsage = (find(RecordKind.ProviderTurn, turn.id) as ProviderTurn?)?.tokenUsage
         upsert(RecordKind.ProviderTurn, turn, event)
     }
+
+    /** OpenCode's last report leaves the size of the context out if the session was compacted after that step. */
+    private fun isCompacted(turn: ProviderTurn) = turn.completedAt != null && turn.turnTokenUsage != null &&
+        ((turn.nativeTurnRef?.parseOrNull() as? JsonObject)?.get("driver") as? JsonPrimitive)?.content == "opencode"
 
     private fun applyRun(run: Run, event: ThreadStreamItem.Event) {
         val known = run(run.id)

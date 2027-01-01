@@ -59,7 +59,7 @@ internal class ConnectAuth(
             if (second.secret == first.secret) throw refusal
             answer = requests.ticket(base, asMachineToken(second), cancelling)
         }
-        return requests.ticketUrl(engine, environmentId, base, answer)
+        return requests.ticketUrl(base, answer)
     }
 
     private companion object {
@@ -75,10 +75,9 @@ internal object NoAuth : MachineAuth {
 }
 
 /** The socket's address out of a ticket's answer. */
-internal fun TokenRequests.ticketUrl(engine: NetEngine, environmentId: String, base: HttpUrl, answer: HttpAnswer): TicketUrl {
+internal fun TokenRequests.ticketUrl(base: HttpUrl, answer: HttpAnswer): TicketUrl {
     val step = "socket ticket"
     if (!answer.isOk) throw answer.failure(step)
-    engine.times.of(environmentId).learn(base, answer.header("date"))
     val ticket = answer.json(step).text("ticket")?.ifEmpty { null } ?: throw ConnectFailure(step, answer.status, "unexpected_answer", "ticket")
     return socketUrl(base, Secret(ticket))
 }

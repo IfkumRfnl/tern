@@ -49,7 +49,7 @@ internal class OutboxEnds(private val book: OutboxBook) {
     private fun answered(entry: OutboxEntry, isKnown: Boolean) {
         if (entry.status == Acked) finish(entry)
         else if (isKnown && (entry.status == Queued || entry.status == Unknown || entry.status == NotDelivered || isRefusedAnswer(entry))) {
-            book.happened(entry.with { status = AnsweredElsewhere; isTapped = false })
+            book.happened(entry.with { status = AnsweredElsewhere })
         }
     }
 
@@ -67,8 +67,7 @@ internal class OutboxEnds(private val book: OutboxBook) {
     // What was looked for and is not there
 
     /**
-     * Whoever was looked for after its last send and refusal, and as far back as it must be. Asked anew whenever something
-     * is known of the thread: another window proves what it shows, and no more.
+     * Whoever was looked for after its last send and refusal. Asked anew whenever something is known of the thread.
      */
     fun prove(lane: OutboxLane, isLookedUp: (OutboxEntry) -> Boolean) {
         for (entry in lane.entries.toList()) {
@@ -88,8 +87,8 @@ internal class OutboxEnds(private val book: OutboxBook) {
         if (lane.isGone) return true
         val facts = lane.facts ?: return false
         return when (val effect = entry.effect) {
-            // The newest rows only, or all of them without what a rollback took away: no proof (docs/decisions/011.1).
-            Effect.Message -> facts.showsAllSince(entry.firstServerAt.takeIf { it > 0 }) && (facts.rollback.isEmpty() || facts.rollback == entry.firstRollback)
+            // The newest rows only, and it needs no proof: it goes again until the server answers.
+            Effect.Message -> false
             // Requests that wait are always all there.
             is Effect.Request -> facts.isPending(effect.requestId)
             // Its thread is there, so it is done.
@@ -106,10 +105,10 @@ internal class OutboxEnds(private val book: OutboxBook) {
 
     // What the server answers
 
-    fun replied(entry: OutboxEntry, lane: OutboxLane, reply: OutboxReply, connection: Int) {
+    fun replied(entry: OutboxEntry, lane: OutboxLane, reply: OutboxReply, connection: Int, now: Moment) {
         when (reply) {
             is OutboxReply.Accepted -> accepted(entry, lane, reply.sequence)
-            is OutboxReply.Refused -> refused(entry, reply, connection)
+            is OutboxReply.Refused -> refused(entry, reply, connection, now)
         }
     }
 
@@ -121,7 +120,6 @@ internal class OutboxEnds(private val book: OutboxBook) {
         val acked = entry.with {
             status = Acked
             ackSequence = sequence
-            isTapped = false
         }
         // Also when that is its end: a receipt must not be forgotten between two steps.
         book.happened(acked)
@@ -133,13 +131,15 @@ internal class OutboxEnds(private val book: OutboxBook) {
     /**
      * Only two refusals are the end of a command: that this very command was rejected before, and one that is decided
      * before anything is written, if it can only be about the first send. After any other it may have been done (T3
-     * wraps what fails after the commit in the same error), so it is looked up and goes again as it is.
+     * wraps what fails after the commit in the same error), so it goes again as it is, an urgent one after a look-up. A
+     * server that did it says so then; one that says no every time has no receipt of it, and that is a no.
      */
-    private fun refused(entry: OutboxEntry, refusal: OutboxReply.Refused, connection: Int) {
+    private fun refused(entry: OutboxEntry, refusal: OutboxReply.Refused, connection: Int, now: Moment) {
         if (!entry.isAwaitingReply) return contradicted(entry.command.threadId, refusal)
         // A late answer to an earlier send. The receipt is the last word.
         if (entry.status == Rejected && entry.wasRejectedBefore && refusal.kind != RefusalKind.PreviouslyRejected) return
-        val isFinal = refusal.kind == RefusalKind.PreviouslyRejected || (refusal.kind == RefusalKind.BeforeAnything && entry.total == 1)
+        val isNo = !entry.isUrgent && entry.refusals + 1 >= OutboxEntry.MAX_SENDS
+        val isFinal = isNo || refusal.kind == RefusalKind.PreviouslyRejected || (refusal.kind == RefusalKind.BeforeAnything && entry.total == 1)
         book.happened(
             entry.with {
                 // A Retry that waits for its look-up does not go back to "not delivered" any more.
@@ -148,11 +148,12 @@ internal class OutboxEnds(private val book: OutboxBook) {
                 wasRejectedBefore = refusal.kind == RefusalKind.PreviouslyRejected
                 // "Was rejected before" does not say why: the answer before it did.
                 if (refusal.kind != RefusalKind.PreviouslyRejected || message.isEmpty()) message = cut(refusal.message, OutboxLimits.REFUSAL)
-                isTapped = isTapped && !isFinal
                 // What was looked at before it says nothing about what the server did meanwhile.
                 sentOn = connection
                 isProvenAbsent = false
                 isReplyOver = true
+                refusals++
+                if (!isUrgent) pause(now)
             },
         )
     }

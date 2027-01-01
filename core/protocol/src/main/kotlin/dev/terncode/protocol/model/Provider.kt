@@ -50,6 +50,10 @@ class ProviderTurn : Entity {
     /** The provider never took this turn's prompt: it was not delivered. */
     var promptDropped: Boolean = false; internal set
 
+    var completedAt: String? = null; internal set
+    var nativeTurnRef: RawJson? = null; internal set
+    var turnTokenUsage: RawJson? = null; internal set
+
     /** Settable so that the reducer can keep what an update leaves out. */
     var tokenUsage: RawJson? = null
 }

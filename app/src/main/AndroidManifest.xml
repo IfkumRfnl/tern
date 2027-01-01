@@ -120,6 +120,12 @@
         <!-- What Android says of an update of the app, and the update itself while the app is away. -->
         <receiver android:name=".live.UpdateAnswer" android:exported="false" />
         <receiver android:name=".live.StopCopy" android:exported="false" />
+        <!-- After an update: the app starts, and its notifications go on. -->
+        <receiver android:name=".live.Updated" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service android:name=".live.UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The profile installer is the only initializer allowed at start (plan 2.5). -->
         <provider

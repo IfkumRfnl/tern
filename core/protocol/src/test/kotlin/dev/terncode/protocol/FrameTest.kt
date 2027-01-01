@@ -19,10 +19,12 @@ class FrameTest {
         val paths = Fixtures.sessions().map { "sessions/$it.jsonl" } + listOf("frames/exits.jsonl", "frames/noack.jsonl")
         for (path in paths) for (e in Fixtures.entries(path)) {
             if (!e.incoming) continue
-            val text = checkNotNull(e.text)
-            val tree = Json.parseToJsonElement(text).jsonObject
-            check(Envelope.parse(text), tree)
-            frames++
+            val read = ArrayList<ServerFrame>()
+            Envelope.read(checkNotNull(e.text)) { read += it }
+            val trees = Fixtures.frames(e.text!!)
+            assertEquals(trees.size, read.size)
+            trees.zip(read).forEach { (tree, frame) -> check(frame, tree) }
+            frames += read.size
         }
         assertTrue(frames > 300) { "only $frames frames" }
     }
@@ -30,7 +32,7 @@ class FrameTest {
     /** What T3 servers since #69969 do with those that wait for one another. */
     @Test
     fun `frames in an array are read like single ones, in their order`() {
-        val texts = Fixtures.sessions().flatMap { Fixtures.entries("sessions/$it.jsonl") }.filter { it.incoming }.mapNotNull { it.text }.take(60)
+        val texts = Fixtures.sessions().flatMap { Fixtures.entries("sessions/$it.jsonl") }.filter { it.incoming }.mapNotNull { it.text }.filter { it.startsWith("{") }.take(60)
         val frames = ArrayList<ServerFrame>()
         Envelope.read(texts.joinToString(",", "[", "]")) { frames += it }
         assertEquals(texts.size, frames.size)

@@ -44,7 +44,7 @@ class EnvironmentSession(
         ports.sync,
         OutboxPorts(
             Commands(), ports.outbox, clock::nowMillis, ports.nextId, { thread, command -> listener.commandChanged(thread, command) }, ports.sync.problems::happened,
-            ports.sync.http::serverMillis, clock::elapsedMillis, ready = ports.ready,
+            clock::elapsedMillis, ready = ports.ready,
         ),
         shellListener,
     )
@@ -122,6 +122,11 @@ class EnvironmentSession(
         stop()
         isClosed = true
         sync.close()
+    }
+
+    /** The user turns to this machine (a message, a thread of it): the pause before the next attempt, minutes at the most, is over. */
+    fun wanted() {
+        if (running && status.state == SessionState.Backoff) connect()
     }
 
     /** The user asks: also for a machine that is [SessionState.Paused], so this is not for anything that happens by itself. */

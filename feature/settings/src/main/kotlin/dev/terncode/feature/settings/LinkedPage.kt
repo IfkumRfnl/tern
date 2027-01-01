@@ -2,8 +2,6 @@
 package dev.terncode.feature.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,7 +25,6 @@ import dev.terncode.calls.text
 import dev.terncode.calls.trouble
 import dev.terncode.calls.value
 import dev.terncode.calls.words
-import dev.terncode.design.components.Button
 import dev.terncode.design.components.CardGroup
 import dev.terncode.design.components.HeaderPlace
 import dev.terncode.design.components.ListRow
@@ -126,12 +123,12 @@ fun originOf(address: String): String? = runCatching {
 
 fun linksOn(calls: MachineCalls): Boolean = linksOn(calls.config.value)
 
-private fun linksOn(config: JsonElement): Boolean =
-    config.at("environment", "capabilities").flag("peerLinks") && config.at("settings").flag("linkedEnvironmentsEnabled")
+/** Always on, but where a policy switches it off (T3 #52140). */
+private fun linksOn(config: JsonElement): Boolean = config.at("environment", "capabilities").flag("peerLinks") && !isDenied(config, "linkedEnvironments")
 
 /** Which machines agents of each machine can work on. */
 @Composable
-fun LinkedPage(theme: Theme, machines: List<MachineCalls>, urls: (String) -> List<String>, overlays: Overlays, onLabs: () -> Unit, onBack: () -> Unit) {
+fun LinkedPage(theme: Theme, machines: List<MachineCalls>, urls: (String) -> List<String>, overlays: Overlays, onBack: () -> Unit) {
     val on = machines.filter { m ->
         key(m) { m.online.collectAsState().value && linksOn(m.config.collectAsState().value) }
     }
@@ -152,12 +149,7 @@ fun LinkedPage(theme: Theme, machines: List<MachineCalls>, urls: (String) -> Lis
     val flow = remember(urls, overlays) { LinkFlow({ currentMachines }, urls, overlays) }
     Page(theme, "Linked machines", onBack, busy = busy) {
         item("about") { PageWords(theme, "Agents on a machine can start, message and wait for threads on the machines it is linked to. The other machine can end a link at any time.") }
-        if (on.isEmpty()) item("off") {
-            Column {
-                PageWords(theme, "None of the machines in reach has linking switched on.")
-                Button(theme, "Open Labs", Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { onLabs() }
-            }
-        }
+        if (on.isEmpty()) item("off") { PageWords(theme, "None of the machines in reach can be linked.") }
         for (m in on) item(m.environmentId) {
             val mine = links[m.environmentId]
             val grants by m.grants.collectAsState()

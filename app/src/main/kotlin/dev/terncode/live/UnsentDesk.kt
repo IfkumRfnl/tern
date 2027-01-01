@@ -224,7 +224,7 @@ internal class UnsentDesk(private val folder: File, private val backend: Backend
             return publish()
         }
         val id = key.removePrefix(PENDING)
-        outbox.values.flatten().firstOrNull { it.messageId == id }?.let { return MessageOrders(backend, backend.sends(it.key)) { }.discard(id, isTold = false) }
+        outbox.values.flatten().firstOrNull { it.messageId == id }?.let { return MessageOrders(backend, backend.sends(it.key)) { }.discard(id) }
         val launch = synchronized(queued) { queued[id] } ?: return publish()
         val isTaken = synchronized(waking) {
             synchronized(queued) { asleep.remove(id) } || backend.sends(launch.key).stopWaiting(id)

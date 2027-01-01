@@ -33,11 +33,10 @@ class SendLinesTest {
     ).outgoing.value.single().line
 
     @Test
-    fun `dropping is offered only where nobody can be asked, and never without the warning`() {
-        for (s in SendState.entries) assertEquals(s == SendState.Unfindable || s == SendState.Unreadable, line(s)?.discard == MAY_HAVE_ARRIVED, s.name)
-        assertEquals(MAY_HAVE_ARRIVED, line(SendState.Unfindable)!!.discard)
+    fun `what may have been delivered is never dropped without the warning`() {
+        for (s in listOf(SendState.Retrying, SendState.Unknown, SendState.Unreadable)) assertEquals(MAY_HAVE_ARRIVED, line(s)!!.discard, s.name)
         assertTrue("may have been delivered" in MAY_HAVE_ARRIVED)
-        for (s in listOf(SendState.Unfindable, SendState.Unreadable, SendState.Unknown, SendState.Retrying, SendState.Unproven)) assertTrue(line(s)!!.edit.not(), s.name)
+        assertTrue(line(SendState.Retrying)!!.edit && line(SendState.Unknown)!!.edit)
     }
 
     @Test

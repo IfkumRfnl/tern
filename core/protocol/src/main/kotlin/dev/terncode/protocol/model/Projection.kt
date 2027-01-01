@@ -90,7 +90,7 @@ class ThreadSnapshot(val snapshotSequence: Long, val projection: ThreadProjectio
  * one is before [nextCursor] (T3 #48561). [bytes]: how long the body was, which bounds what one tap may load.
  */
 class HistoryPage(
-    val items: List<TimelineRow>, val nextCursor: String?, val hasMoreHistory: Boolean, val subagents: List<Subagent>,
+    val items: List<TimelineRow>, val nextCursor: String?, val hasMoreHistory: Boolean, val subagents: List<Subagent>, val messages: List<Message> = emptyList(),
     val detached: Boolean = false, val hasEarlierUserMessage: Boolean = false, val bytes: Int = 0,
 )
 
@@ -124,7 +124,10 @@ sealed interface EventPayload {
 
 sealed interface ThreadStreamItem {
     class Snapshot(val snapshot: ThreadSnapshot) : ThreadStreamItem
-    class Event(val sequence: Long, val type: String, val payload: EventPayload, val threadId: String = "", val occurredAt: String = "") : ThreadStreamItem
+    /** [cleanup]: the server tidied up after itself, which is no activity of the thread. */
+    class Event(
+        val sequence: Long, val type: String, val payload: EventPayload, val threadId: String = "", val occurredAt: String = "", val cleanup: Boolean = false,
+    ) : ThreadStreamItem
     data object Synchronized : ThreadStreamItem
     class Unknown(val kind: String) : ThreadStreamItem
 }

@@ -69,7 +69,7 @@ class NetLink internal constructor(
     private val requests = TokenRequests(engine, DpopProofs(key, engine.clock))
     private val auth = EnvironmentAuth(environmentId, engine, requests, shelf)
     private val machine = MachineHttp(engine)
-    private val door = HeaderDoor(environmentId, engine, requests) { said -> RpcSocket(engine.decode, sync, null, isBeside = { transfers.isNotEmpty() }, said = said) }
+    private val door = HeaderDoor(engine, requests) { said -> RpcSocket(engine.decode, sync, null, isBeside = { transfers.isNotEmpty() }, said = said) }
     private var base: HttpUrl? = null
 
     /** Of the route in use. */
@@ -492,8 +492,6 @@ class NetLink internal constructor(
     // HTTP
 
     private inner class Http : SyncHttp {
-        override fun serverMillis(): Long? = engine.times.of(environmentId).millis()
-
         override fun thread(threadId: String, done: (ThreadLoad) -> Unit) {
             get("thread", MachineHttp.WINDOW, ThreadLoad.Unavailable, done, { at ->
                 at("api/orchestration/threads").addPathSegment(threadId).addPathSegment("bounded")
@@ -547,7 +545,6 @@ class NetLink internal constructor(
                         val token = way.token(at, cancelling)
                         fun signed() = requests.signed(Request.Builder().url(target), "GET", target, token).header(Flags.PROTOCOL_HEADER, Flags.PROTOCOL).build()
                         val answer = machine.send(step, signed(), limits, cancelling, again = ::signed)
-                        if (answer.isOk) engine.times.of(environmentId).learn(target, answer.header("date"))
                         engine.decode.submit<T> { read(answer) }.get()
                     }
                 } catch (_: Exception) {

@@ -27,21 +27,6 @@ abstract class OutboxChangesSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `a change of one command is not told as a change of others`() {
-        val world = world(NeverArrives).apply { online() }
-        val lost = world.send("lost", A)
-        world.offline(130)
-        world.online()
-        world.settled()
-        assertEquals(Status.NotDelivered, world.outbox.status(lost))
-        world.told.clear()
-        val other = world.send("other", B)
-        world.answer()
-        world.stream()
-        assertEquals(setOf(other), world.told.toSet())
-    }
-
-    @Test
     fun `nothing is told when nothing changes`() {
         val world = world(NeverArrives).apply { online() }
         world.send("lost", A)

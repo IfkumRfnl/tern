@@ -298,6 +298,9 @@ internal object RecordReader {
             Keys.STATUS -> status = r.text()
             Keys.TOKEN_USAGE -> tokenUsage = r.rawOrNull()
             Keys.PROMPT_DROPPED -> promptDropped = r.boolean()
+            Keys.COMPLETED_AT -> completedAt = r.stringOrNull()
+            Keys.NATIVE_TURN_REF -> nativeTurnRef = r.rawOrNull()
+            Keys.TURN_TOKEN_USAGE -> turnTokenUsage = r.rawOrNull()
             else -> r.skip()
         }
     }

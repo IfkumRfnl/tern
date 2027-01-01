@@ -40,7 +40,6 @@ class ClientIdentity(val userAgent: String, val clientLabel: String, val version
 class NetEngine(val identity: ClientIdentity, val clock: ServerClock = ServerClock(), private val isMainThread: () -> Boolean = { false }) : Closeable {
     /** One engine for all that pair and all that connect, so that a new pairing is never overwritten by an old token. */
     internal val tokens = TokenDesk()
-    internal val times = MachineTimes()
 
     /** Requests that wait for the network. Enough for every route of several machines to hang at once. */
     private val io = pool("tern-net", IO_THREADS)

@@ -10,6 +10,7 @@ import dev.terncode.calls.at
 import dev.terncode.calls.fields
 import dev.terncode.calls.flag
 import dev.terncode.calls.get
+import dev.terncode.calls.maybe
 import dev.terncode.calls.texts
 import dev.terncode.calls.trouble
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +57,9 @@ internal fun clearOf(config: JsonElement?, keys: Set<String>, projectId: String)
 
 /** Whether a policy locks [path], what it is in, or something in it (T3 `isManagedSettingPath`). */
 internal fun isManaged(config: JsonElement?, path: String): Boolean = config["managedPolicy"].texts("lockedSettings").any { it == path || it.startsWith("$path.") || path.startsWith("$it.") }
+
+/** Whether an organization's policy switches [capability] off. Only a plain no counts (T3's `managedCapabilityDenial`). */
+internal fun isDenied(config: JsonElement?, capability: String): Boolean = config.at("managedPolicy", "limits").maybe(capability) == false
 
 /** Whether a machine has [spec]: by its capability, or because its settings name it. */
 internal fun has(config: JsonElement?, spec: Spec): Boolean {

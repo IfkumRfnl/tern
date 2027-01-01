@@ -252,7 +252,7 @@ internal class EnvironmentAuth(private val environmentId: String, private val en
         if (refusal != null && answer.status == TokenRequests.UNAUTHORIZED && refusal.refused && !refusal.isClockProblem) {
             answer = requests.ticket(base, again(base, held), cancelling)
         }
-        return requests.ticketUrl(engine, environmentId, base, answer)
+        return requests.ticketUrl(base, answer)
     }
 
     @Synchronized

@@ -16,21 +16,16 @@ import dev.terncode.testing.outbox.OutboxCreateSuite
 import dev.terncode.testing.outbox.OutboxDamagedRowSuite
 import dev.terncode.testing.outbox.OutboxErrorSuite
 import dev.terncode.testing.outbox.OutboxExitSuite
-import dev.terncode.testing.outbox.OutboxFailedLookUpSuite
 import dev.terncode.testing.outbox.OutboxFaultSuite
 import dev.terncode.testing.outbox.OutboxLookUpSuite
 import dev.terncode.testing.outbox.OutboxPorts
 import dev.terncode.testing.outbox.OutboxRefusalSuite
-import dev.terncode.testing.outbox.OutboxRejectedSuite
 import dev.terncode.testing.outbox.OutboxRequestSuite
 import dev.terncode.testing.outbox.OutboxRulesSuite
-import dev.terncode.testing.outbox.OutboxSendAgainSuite
-import dev.terncode.testing.outbox.OutboxSettlingSuite
 import dev.terncode.testing.outbox.OutboxSizeSuite
 import dev.terncode.testing.outbox.OutboxTimeSuite
 import dev.terncode.testing.outbox.OutboxUnderTest
 import dev.terncode.testing.outbox.OutboxUserSuite
-import dev.terncode.testing.outbox.OutboxWindowSuite
 import dev.terncode.testing.outbox.OutgoingCommand
 import dev.terncode.testing.outbox.Reply
 import dev.terncode.testing.outbox.SendMessage
@@ -45,9 +40,7 @@ import dev.terncode.testing.session.CommitSuite
 import dev.terncode.testing.session.LoneCommitSuite
 import dev.terncode.testing.session.LoneSessionEndSuite
 import dev.terncode.testing.session.LoneSessionSuite
-import dev.terncode.testing.session.LookUpPagesSuite
 import dev.terncode.testing.session.NeverDecodesSuite
-import dev.terncode.testing.session.PageLimitSuite
 import dev.terncode.testing.session.SessionEndSuite
 import dev.terncode.testing.session.SessionSuite
 import dev.terncode.testing.session.SlowLookUpSuite
@@ -82,10 +75,6 @@ class EnvironmentTest : EnvironmentSuite(::EnvironmentAdapter)
 
 class CommitTest : CommitSuite(::EnvironmentAdapter)
 
-class LookUpPagesTest : LookUpPagesSuite(::EnvironmentAdapter)
-
-class PageLimitTest : PageLimitSuite(::EnvironmentAdapter)
-
 class SlowLookUpTest : SlowLookUpSuite(::EnvironmentAdapter)
 
 class StoreRetryTest : StoreRetrySuite(::EnvironmentAdapter)
@@ -114,23 +103,13 @@ class OutboxDamagedRowTest : OutboxDamagedRowSuite(::OutboxAdapter)
 
 class OutboxChangesTest : OutboxChangesSuite(::OutboxAdapter)
 
-class OutboxWindowTest : OutboxWindowSuite(::OutboxAdapter)
-
-class OutboxSendAgainTest : OutboxSendAgainSuite(::OutboxAdapter)
-
 class OutboxRefusalTest : OutboxRefusalSuite(::OutboxAdapter)
-
-class OutboxRejectedTest : OutboxRejectedSuite(::OutboxAdapter)
-
-class OutboxFailedLookUpTest : OutboxFailedLookUpSuite(::OutboxAdapter)
 
 class OutboxSizeTest : OutboxSizeSuite(::OutboxAdapter)
 
 class OutboxTimeTest : OutboxTimeSuite(::OutboxAdapter)
 
 class OutboxCreateTest : OutboxCreateSuite(::OutboxAdapter)
-
-class OutboxSettlingTest : OutboxSettlingSuite(::OutboxAdapter)
 
 class OutboxExitTest : OutboxExitSuite(::OutboxAdapter)
 
@@ -181,7 +160,6 @@ class OutboxAdapter(ports: OutboxPorts) : OutboxUnderTest {
             ports.clock::nowMillis,
             ports.ids::next,
             ports.listener::changed,
-            serverMillis = ports.clock::serverMillis,
         ),
     )
 
@@ -192,8 +170,6 @@ class OutboxAdapter(ports: OutboxPorts) : OutboxUnderTest {
     override fun create(create: CreateThread): String = outbox.submit(Words.new(create))
 
     override fun retry(commandId: String) = outbox.retry(commandId)
-
-    override fun sendAgain(commandId: String) = outbox.sendAgain(commandId)
 
     override fun discard(commandId: String) = outbox.discard(commandId)
 
@@ -229,7 +205,5 @@ class OutboxAdapter(ports: OutboxPorts) : OutboxUnderTest {
         override fun hasMessage(messageId: String) = messageId in facts.messageIds
 
         override fun isPending(requestId: String) = requestId in facts.pendingRequestIds
-
-        override fun showsAllSince(serverMillis: Long?) = facts.isComplete || (serverMillis != null && facts.oldestAt?.let { it < serverMillis } == true)
     }
 }

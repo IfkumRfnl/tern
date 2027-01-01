@@ -100,44 +100,6 @@ class EnvironmentSyncTest {
     }
 
     @Test
-    fun `an uncertain message opens its thread by itself and closes it again`() {
-        env.connected(traits)
-        val id = send()
-        env.disconnected()
-        assertEquals(OutboxStatus.Unknown, env.status(id))
-        assertTrue(transport.threadRequests.isEmpty())
-        env.connected(traits)
-        assertEquals(listOf(THREAD), transport.threadRequests.map { it.threadId })
-        assertEquals(1, sent.size)
-        sink.send(snapshot())
-        assertEquals(1, sent.size, "not before the thread is synchronized")
-        sink.send(SYNCHRONIZED)
-        assertEquals(2, sent.size)
-        assertEquals(sent[0], sent[1])
-        env.reply(id, OutboxReply.Accepted(101))
-        val open = transport.cancelled
-        sink.send(event(101, "message.updated", theMessage()))
-        assertTrue(env.isConfirmed(id))
-        clock.advance(0)
-        assertEquals(open + 1, transport.cancelled, "the thread nobody shows is left")
-    }
-
-    @Test
-    fun `a message held back with the stream is not looked up before it is complete`() {
-        env.connected(traits)
-        env.openThread(THREAD, show)
-        sink.send(snapshot(), SYNCHRONIZED)
-        val id = send()
-        env.disconnected()
-        env.connected(traits)
-        sink.send(event(101, "message.updated", theMessage()))
-        assertEquals(1, sent.size)
-        sink.send(SYNCHRONIZED)
-        assertEquals(1, sent.size)
-        assertTrue(env.isConfirmed(id))
-    }
-
-    @Test
     fun `an answer is confirmed when its request waits no longer`() {
         env.connected(traits)
         env.openThread(THREAD, show)
@@ -199,14 +161,12 @@ class EnvironmentSyncTest {
     }
 
     @Test
-    fun `a message in flight when the process died goes again by itself, after a look`() {
+    fun `a message in flight when the process died goes again by itself`() {
         env.connected(traits)
         val id = send()
         val again = environment()
         assertEquals(OutboxStatus.Unknown, again.status(id))
         again.connected(traits)
-        assertEquals(1, sent.size)
-        sink.send(snapshot(), SYNCHRONIZED)
         assertEquals(2, sent.size)
         assertEquals(sent[0], sent[1])
     }
@@ -218,21 +178,6 @@ class EnvironmentSyncTest {
         repeat(40) { clock.advance(1_000) }
         assertEquals(listOf(id), overdue)
         assertEquals(OutboxStatus.InFlight, env.status(id))
-    }
-
-    @Test
-    fun `two minutes without a connection leave it unknown, the look-up says not delivered`() {
-        env.connected(traits)
-        val id = send()
-        env.disconnected()
-        repeat(125) { clock.advance(1_000) }
-        assertEquals(OutboxStatus.Unknown, env.status(id))
-        assertTrue(clock.isIdle, "and until there is a connection nothing has to be done")
-        env.connected(traits)
-        sink.send(snapshot(), SYNCHRONIZED)
-        clock.advance(30_001)
-        assertEquals(OutboxStatus.NotDelivered, env.status(id))
-        assertEquals(1, sent.size)
     }
 
     @Test
@@ -255,8 +200,6 @@ class EnvironmentSyncTest {
         env.reply(id, OutboxReply.Refused("no"))
         assertEquals("no", env.refusal(id))
         assertEquals(OutboxStatus.Rejected, environment().status(id), "a refusal survives a restart")
-        assertFalse(env.discard(id), "nobody has looked since")
-        sink.send(snapshot(), SYNCHRONIZED)
         assertTrue(env.discard(id))
         assertTrue(env.commands().isEmpty())
     }

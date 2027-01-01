@@ -1,4 +1,4 @@
-// Ported from T3 Code packages/client-runtime/src/state/threadHistoryMerge.ts at 58a4e59 (MIT, see NOTICE).
+// Ported from T3 Code packages/client-runtime/src/state/threadHistoryMerge.ts at 7a93e6fa (MIT, see NOTICE).
 package dev.terncode.sync.thread
 
 import dev.terncode.protocol.model.ApprovalRequestItem
@@ -36,7 +36,8 @@ data class ThreadHistory(
 class WorkPage(val anchorId: String, val nextCursor: String?)
 
 internal object HistoryMerge {
-    fun merge(data: ThreadData, page: HistoryPage, work: WorkPage?): ThreadData = withSubagents(withRows(data, page.items, work), page.subagents)
+    fun merge(data: ThreadData, page: HistoryPage, work: WorkPage?): ThreadData =
+        MessageMerge.merge(withSubagents(withRows(data, page, work), page.subagents), page)
 
     /** Records of older subagents; a record already held is newer and stays. */
     private fun withSubagents(data: ThreadData, older: List<Subagent>): ThreadData {
@@ -48,9 +49,10 @@ internal object HistoryMerge {
         return data.with(records = data.records.with(RecordKind.Subagent, Chunked.of<Entity>(added + held)))
     }
 
-    private fun withRows(data: ThreadData, older: List<TimelineRow>, work: WorkPage?): ThreadData {
+    private fun withRows(data: ThreadData, from: HistoryPage, work: WorkPage?): ThreadData {
+        val older = from.items
         if (older.isEmpty() && work == null) return data
-        val merge = Merge(data, work)
+        val merge = Merge(data, work, from.detached)
         if (work != null && merge.deferred == null) return data
         merge.read(older)
         if (merge.page.isEmpty() && work == null) return data
@@ -61,7 +63,7 @@ internal object HistoryMerge {
 
     private fun key(row: TimelineRow) = row.sourceThreadId + ":" + row.sourceItemId
 
-    private class Merge(private val data: ThreadData, private val work: WorkPage?) {
+    private class Merge(private val data: ThreadData, private val work: WorkPage?, private val isDetached: Boolean) {
         private val rows = data.rows
         private val start = if (work == null) -1 else rows.indexOfFirst { it.sourceItemId == work.anchorId }
         private val anchor = if (start < 0) null else rows[start]
@@ -109,7 +111,28 @@ internal object HistoryMerge {
             return shown.takeIf { it.item.runId == null || it.item.runId !in rolledBack }
         }
 
-        fun visible(): List<TimelineRow> = if (work != null && anchor != null && deferred != null) withWork(work, anchor) else interleaved()
+        fun visible(): List<TimelineRow> = if (work != null && anchor != null && deferred != null) withWork(work, anchor) else if (isDetached || crosses()) placed() else interleaved()
+
+        /** An event can bring a row back that is before the end of the page. */
+        private fun crosses(): Boolean {
+            val first = rows.firstOrNull() ?: return false
+            val last = page.lastOrNull() ?: return false
+            return first.item.ordinal < last.item.ordinal && rows.all(::isLocal) && page.all(::isLocal)
+        }
+
+        private fun isLocal(row: TimelineRow) = row.visibility == Visibility.Local && row.sourceThreadId == data.thread.id
+
+        /** A page that can land between rows that are held goes where its ordinals say. */
+        private fun placed(): List<TimelineRow> {
+            val fresh = page.filter { key(it) !in current }
+            val merged = ArrayList<TimelineRow>(rows.size + fresh.size)
+            var next = 0
+            for (row in rows) {
+                while (next < fresh.size && fresh[next].item.ordinal < row.item.ordinal) merged += fresh[next++]
+                merged += row
+            }
+            return merged.apply { addAll(fresh.subList(next, fresh.size)) }
+        }
 
         /**
          * A page is one stretch of history: current rows before its first visible row are older than it starts, and its

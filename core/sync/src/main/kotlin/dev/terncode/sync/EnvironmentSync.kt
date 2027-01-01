@@ -12,7 +12,6 @@ import dev.terncode.sync.shell.ShellIdentity
 import dev.terncode.sync.shell.ShellListener
 import dev.terncode.sync.shell.ShellSession
 import dev.terncode.sync.thread.LookUp
-import dev.terncode.sync.thread.PageBudget
 import dev.terncode.sync.thread.ThreadChange
 import dev.terncode.sync.thread.ThreadListener
 import dev.terncode.sync.thread.ThreadSearch
@@ -36,11 +35,11 @@ class OpenThread internal constructor(val threadId: String, val session: ThreadS
 class EnvironmentSync(private val ports: SyncPorts, outbox: OutboxPorts, shellListener: ShellListener) {
     val shell = ShellSession(ports, shellListener)
     private val outbox =
-        Outbox(OutboxPorts(Wanting(outbox.transport), outbox.store, outbox.nowMillis, outbox.nextId, outbox.listener, outbox.problem, outbox.serverMillis, outbox.elapsedMillis, outbox.ready))
+        Outbox(OutboxPorts(Wanting(outbox.transport), outbox.store, outbox.nowMillis, outbox.nextId, outbox.listener, outbox.problem, outbox.elapsedMillis, outbox.ready))
 
     private inner class Following(val threadId: String) : ThreadSearch.Asker {
         val session = ThreadSession(threadId, ports, ::changed)
-        val search = ThreadSearch(threadId, session, ports, this, budgets.getOrPut(threadId) { PageBudget() })
+        val search = ThreadSearch(session, ports, this)
 
         /** Null: only the outbox wants it. */
         var shown: OpenThread? = null
@@ -50,7 +49,6 @@ class EnvironmentSync(private val ports: SyncPorts, outbox: OutboxPorts, shellLi
         private val isFollowed get() = threads[threadId] === this
         override val isShown get() = shown != null
         override val isWanted get() = isFollowed && outbox.needsThread(threadId)
-        override val wantsHistory get() = isFollowed && outbox.wantsHistory(threadId)
 
         private fun changed(state: ThreadState, change: ThreadChange) {
             shown?.let { ports.guarded("show a thread") { it.listener.changed(state, change) } }
@@ -67,18 +65,6 @@ class EnvironmentSync(private val ports: SyncPorts, outbox: OutboxPorts, shellLi
             if (isFollowed && outbox.isWaiting(threadId)) use { outbox.lookUpFailed(threadId, since) }
         }
 
-        override fun nothingMore() {
-            if (isFollowed && !outbox.isExhausted(threadId)) use { outbox.nothingMore(threadId) }
-        }
-
-        override fun historyCame(isWell: Boolean) {
-            if (!isFollowed) return
-            use {
-                outbox.historyCame(threadId, isWell)
-                outbox.observed(threadId, search.reach)
-            }
-        }
-
         fun connected(traits: ServerTraits) {
             search.connected()
             session.connected(traits.pagedThreadSnapshots)
@@ -92,10 +78,6 @@ class EnvironmentSync(private val ports: SyncPorts, outbox: OutboxPorts, shellLi
 
     private val threads = HashMap<String, Following>()
     private val left = LeftThreads()
-    private val budgets = HashMap<String, PageBudget>()
-
-    /** Of threads with a message that was waiting at the start. */
-    private val rollbacks = HashMap<String, String>()
 
     /** Told by [flush]. */
     internal var flushed: () -> Unit = {}
@@ -113,7 +95,6 @@ class EnvironmentSync(private val ports: SyncPorts, outbox: OutboxPorts, shellLi
     fun start() {
         if (isClosed) return
         shell.open()
-        for (id in outbox.unsent()) ports.store.loadThread(id) { kept -> kept?.let { rollbacks[id] = it.data.thread.rollbackRequestId.orEmpty() } }
         setClock()
     }
 
@@ -240,11 +221,6 @@ class EnvironmentSync(private val ports: SyncPorts, outbox: OutboxPorts, shellLi
         if (!isClosed) use { outbox.retry(commandId) }
     }
 
-    /** The user wants the same message sent again, one that may have arrived: the identical command. See [Outbox.sendAgain]. */
-    fun sendAgain(commandId: String) {
-        if (!isClosed) use { outbox.sendAgain(commandId) }
-    }
-
     /** The user takes a command back. False: it may have arrived. See [Outbox.discard]. */
     fun discard(commandId: String): Boolean = !isClosed && use { outbox.discard(commandId) }
 
@@ -334,9 +310,6 @@ class EnvironmentSync(private val ports: SyncPorts, outbox: OutboxPorts, shellLi
             transport.wantsThread(threadId)
             wanted += threadId
         }
-
-        override fun keptRollback(threadId: String): String? =
-            (threads[threadId]?.session?.state ?: left.peek(threadId)?.state)?.data?.thread?.let { it.rollbackRequestId.orEmpty() } ?: rollbacks[threadId]
     }
 
     private companion object {

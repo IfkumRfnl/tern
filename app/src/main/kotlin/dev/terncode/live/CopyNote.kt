@@ -35,6 +35,9 @@ internal object CopyNote {
     private val ids = AtomicInteger()
     private val running = ConcurrentHashMap<Int, Job>()
 
+    /** A file is on its way. */
+    val isRunning: Boolean get() = running.isNotEmpty()
+
     /** What [work] gives; [stopped] when the user pressed Stop, which ends it. */
     suspend fun <T> during(context: Context, name: String, stopped: T, work: suspend CoroutineScope.(Seen) -> T): T = coroutineScope {
         val app = context.applicationContext

@@ -1,6 +1,5 @@
 package dev.terncode.testing.outbox
 
-import dev.terncode.testing.outbox.OutboxWorld.Companion.DAY
 import dev.terncode.testing.outbox.OutboxWorld.Companion.MAX_SENDS
 import dev.terncode.testing.outbox.OutboxWorld.Companion.WINDOW
 
@@ -19,6 +18,9 @@ internal class Track(val threadId: String, var since: Long) {
     var overtaken = false
     var answered = false
     var accepted = false
+
+    /** In this process. */
+    var refusals = 0
 
     /** A look-up after the last send (and after the submission) did not find it. */
     var isKnownAbsent = false
@@ -50,9 +52,6 @@ internal class Track(val threadId: String, var since: Long) {
     /** The server said no, and that was no in the end (011.2). */
     var wasRejected = false
 
-    /** The user chose "Send the same message again". */
-    var isTapped = false
-
     /** The user sent something else in the thread while it was unknown. */
     var isPassable = false
 
@@ -63,7 +62,11 @@ internal class Track(val threadId: String, var since: Long) {
 
 fun OutboxWorld.sends(commandId: String): List<OutboxWorld.Sent> = sent.filter { it.command.commandId == commandId }
 
-/** The rules of every send: PLAN.md 4.3 and, when the world is strict, decision 008. */
+/**
+ * The rules of every send: PLAN.md 4.3 and, when the world is strict, decision 008. A message, and what makes a thread, goes
+ * again as in T3: the identical command, as often as it takes, and only once the answer to the send before cannot come any
+ * more. What the decisions say of look-ups, three sends and two minutes is for answers and Stop.
+ */
 internal class SendRules(private val world: OutboxWorld) {
     val tracks = LinkedHashMap<String, Track>()
 
@@ -73,6 +76,8 @@ internal class SendRules(private val world: OutboxWorld) {
     private val order = LinkedHashSet<String>()
 
     private fun fail(what: String): Nothing = world.fail(what)
+
+    fun isUrgent(commandId: String) = (world.submitted[commandId] ?: world.entering).let { it is AnswerRequest || it is StopRun }
 
     private fun track(commandId: String, threadId: String) = tracks.getOrPut(commandId) { Track(threadId, world.now) }
 
@@ -105,20 +110,13 @@ internal class SendRules(private val world: OutboxWorld) {
         } else if (status == Status.NotDelivered) again(track)
     }
 
-    /** Retry does nothing for one that may have arrived, and "Send the same message again" is for that one only: neither excuses a send for the other. */
+    /** Retry does nothing for one that may have arrived. */
     private fun again(track: Track) {
         // It is stored first, and when that fails nothing has changed.
         if (world.disk.fails(world.disk.calls)) return
         track.retries++
         track.sinceRetry = 0
         track.retriedAt = world.now
-    }
-
-    fun tapped(commandId: String, status: Status?) {
-        val track = tracks[commandId] ?: return
-        if (status != Status.Unknown) return
-        track.isTapped = true
-        again(track)
     }
 
     /** Where no look-up is possible the user may go on (008.4, 011.3), and what waited behind may go out before discard returns. */
@@ -131,7 +129,7 @@ internal class SendRules(private val world: OutboxWorld) {
         statusBefore = status
         track.isLeaving = true
         track.wasLost = track.mayBeLost
-        if (isFree(track)) track.mayBeLost = false
+        if (isFree(track) || !isUrgent(commandId)) track.mayBeLost = false
     }
 
     fun discarded(commandId: String, done: Boolean) {
@@ -140,7 +138,7 @@ internal class SendRules(private val world: OutboxWorld) {
         track.isLeaving = false
         if (done) track.isDiscarded = true else track.mayBeLost = track.wasLost
         track.isFree = done && isFree
-        if (done && world.third && !isFree) third.checkDiscard(commandId, track, statusBefore)
+        if (done && world.third && !isFree && isUrgent(commandId)) third.checkDiscard(commandId, track, statusBefore)
     }
 
     fun sending(command: OutgoingCommand) {
@@ -171,10 +169,13 @@ internal class SendRules(private val world: OutboxWorld) {
     }
 
     /** What could not be written, the next start does not know. */
-    fun restarted() = tracks.values.filter { it.lastWriteFailed }.forEach {
-        it.answered = false
-        it.mayHaveForgotten = true
-        it.isKnownAbsent = it.isKnownAbsent || it.wasKnownAbsent
+    fun restarted() {
+        for (track in tracks.values) track.refusals = 0
+        for (track in tracks.values.filter { it.lastWriteFailed }) {
+            track.answered = false
+            track.mayHaveForgotten = true
+            track.isKnownAbsent = track.isKnownAbsent || track.wasKnownAbsent
+        }
     }
 
     fun writing(commandId: String) { tracks[commandId]?.lastWriteFailed = true }
@@ -238,10 +239,10 @@ internal class SendRules(private val world: OutboxWorld) {
             if (other.commandId != id && other.messageId != null && other.messageId == command.messageId) fail("a message id under two command ids")
         }
         for ((other, track) in tracks) {
-            if (other != id && track.threadId == command.threadId && track.mayBeLost && !hasForgotten(other, track)) fail("$other of the same thread has no answer yet")
+            if (other != id && track.threadId == command.threadId && track.mayBeLost && !hasForgotten(other, track) && !passes(id, other, track)) fail("$other of the same thread has no answer yet")
         }
         order.takeWhile { it != id }.filter { tracks.getValue(it).threadId == command.threadId && tracks.getValue(it).wantedAt != tracks[id]?.tappedAt }
-            .firstOrNull { world.outbox.status(it) in UNRESOLVED && !third.mayBePassed(tracks.getValue(it)) }?.let { fail("sent before $it, which was submitted earlier") }
+            .firstOrNull { world.outbox.status(it) in UNRESOLVED && !passes(id, it, tracks.getValue(it)) && !(isUrgent(it) && third.mayBePassed(tracks.getValue(it))) }?.let { fail("sent before $it, which was submitted earlier") }
         tracks[id]?.let { if (it.sends > 0) checkAgain(command, it) }
         if (world.strict) checkStrict(command, tracks[id])
     }
@@ -249,9 +250,17 @@ internal class SendRules(private val world: OutboxWorld) {
     /** The late no to what was not delivered could not be written, and the next start knows nothing of it. */
     private fun hasForgotten(commandId: String, track: Track) = track.mayHaveForgotten && world.outbox.status(commandId) == Status.NotDelivered
 
+    /** An answer or a Stop does not wait for a message that waits for its next try, and nothing waits for one that nobody can look up. */
+    private fun passes(commandId: String, other: String, track: Track) = world.outbox.status(other) != Status.InFlight &&
+        (if (isUrgent(other)) world.threads.cannotBeLookedUp(track.threadId) else isUrgent(commandId))
+
     private fun checkAgain(command: OutgoingCommand, track: Track) {
         if (track.answered) fail("sent again after the server answered")
-        if (track.absentOnConnection != world.connection && !third.needsNoLookUp(track)) fail("sent again before the thread was synchronized without its effect")
+        if (!isUrgent(command.commandId)) {
+            if (track.lastConnection == world.connection && !track.threw) fail("sent again while its answer may still come")
+            return
+        }
+        if (track.absentOnConnection != world.connection) fail("sent again before the thread was synchronized without its effect")
         if (track.retries == 0 && track.sinceRetry >= MAX_SENDS) fail("sent more than $MAX_SENDS times")
         if (track.retries == 0 && world.now - track.firstSentAt > WINDOW) fail("sent again ${world.now - track.firstSentAt} ms after the first time")
         if (track.retries == 0 && track.overtaken) fail("sent again after the user sent something else in the thread")
@@ -265,33 +274,23 @@ internal class SendRules(private val world: OutboxWorld) {
         if (track == null) return
         if (track.isDiscarded) fail("sent after the user took it back")
         if (track.lastWriteFailed) fail("sent although the write before it failed")
-        val isLookedFor = if (world.third) track.isUnseen || third.needsNoLookUp(track) else track.isKnownAbsent
+        if (!isUrgent(command.commandId)) return
+        val isLookedFor = if (world.third) track.isUnseen else track.isKnownAbsent
         if (track.sends > 0 && !isLookedFor) fail("sent again without a look-up after the last send")
         if (track.sends > 0 && track.retries > 0 && world.now - track.retriedAt > WINDOW) fail("sent again ${world.now - track.retriedAt} ms after the Retry")
-        if (track.sends == 0 && world.crashes == 0) checkAge(wanted, track)
+        if (track.sends == 0 && world.crashes == 0) checkAge(track)
     }
 
     /** 008.12 */
-    private fun checkAge(wanted: Wanted?, track: Track) {
-        val limit = if (wanted is SendMessage || wanted is CreateThread) DAY else WINDOW
-        if (world.third && limit == WINDOW && world.now < track.since) fail("sent for the first time ${track.since - world.now} ms before the user wanted it (011.13)")
-        if (world.now - track.since > limit) fail("sent for the first time ${world.now - track.since} ms after the user wanted it")
+    private fun checkAge(track: Track) {
+        if (world.third && world.now < track.since) fail("sent for the first time ${track.since - world.now} ms before the user wanted it (011.13)")
+        if (world.now - track.since > WINDOW) fail("sent for the first time ${world.now - track.since} ms after the user wanted it")
     }
 
-    /** 008.1: what replaces a command waits for its look-up. 008.5: an answer needs a request that waits. */
+    /** 008.5: an answer needs a request that waits. */
     private fun checkNeed(command: OutgoingCommand, wanted: Wanted?) {
         val shown = world.shown[command.threadId]
-        when (wanted) {
-            is SendMessage -> {
-                val first = wanted.replaces ?: return
-                val track = tracks.getValue(first)
-                if (track.sends == 0 || track.isFree) return
-                if (!track.isKnownAbsent && !track.answered) fail("sent before it is known whether $first arrived")
-                if (shown != null && effectIn(first, shown)) fail("sent although $first, which it replaces, arrived")
-            }
-            is AnswerRequest -> if (command.threadId !in world.server.gone && shown != null && wanted.requestId !in shown.pendingRequestIds) fail("answered ${wanted.requestId}, which does not wait")
-            else -> Unit
-        }
+        if (wanted is AnswerRequest && command.threadId !in world.server.gone && shown != null && wanted.requestId !in shown.pendingRequestIds) fail("answered ${wanted.requestId}, which does not wait")
     }
 
     /** 008.3, the number is not in the decision: anything below ten seconds is before every plausible limit. */

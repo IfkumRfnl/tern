@@ -12,15 +12,10 @@ import dev.terncode.calls.list
 import dev.terncode.calls.text
 import dev.terncode.calls.texts
 import dev.terncode.calls.words
+import dev.terncode.feature.settings.isDenied
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-
-/** Whether the Tools page has anything to show for a machine: its gateway, its servers, or one that did not start. */
-fun hasTools(config: JsonElement?): Boolean {
-    val s = config["settings"]
-    return s.flag("mcpGatewayEnabled") || s["mcpServers"].fields.isNotEmpty() || s.list("disabledAgentMcpServers").isNotEmpty() || failuresOf(config, null).isNotEmpty()
-}
 
 /** Whether T3 itself gives agents a server by that name, on the machine or in a project of it. */
 fun isT3Server(settings: JsonElement?, name: String): Boolean = name in settings["mcpServers"].fields ||
@@ -98,7 +93,7 @@ internal fun gatewayOffWords(enabled: Boolean, servers: List<McpServer>): String
     val signedIn = off.any { it.signIn == "signed-in" }
     val signedOut = off.any { it.signIn == "signed-out" }
     return when {
-        signedIn && signedOut -> "The MCP gateway is off. Turn it on in Labs to use sign-ins here."
+        signedIn && signedOut -> "The MCP gateway is off, so sign-ins here don't work."
         signedOut -> "The MCP gateway is off, so you can't sign in here."
         signedIn -> "The MCP gateway is off, so agents don't use these sign-ins."
         else -> ""
@@ -210,8 +205,8 @@ internal fun sortAgentServers(all: List<AgentServer>, servers: Map<String, JsonE
     all.sortedWith(compareBy<AgentServer> { if (it.transport == null) 2 else if (isInT3(it, servers)) 1 else 0 }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
 /** Whether a command server starts with every session of Claude; null where that is not a question. */
-internal fun startsAlways(settings: JsonElement?, name: String, transport: JsonElement?, sources: List<JsonElement>?): Boolean? {
-    if (!settings.flag("mcpGatewayEnabled") || transport == null || transport.isHttp) return null
+internal fun startsAlways(config: JsonElement?, name: String, transport: JsonElement?, sources: List<JsonElement>?): Boolean? {
+    if (isDenied(config, "mcpGateway") || transport == null || transport.isHttp) return null
     if (sources != null && sources.none { it.text("driver") == "claudeAgent" && it["project"] == null }) return null
-    return JsonPrimitive(name) in settings["eagerMcpServers"].items
+    return JsonPrimitive(name) in config.at("settings", "eagerMcpServers").items
 }

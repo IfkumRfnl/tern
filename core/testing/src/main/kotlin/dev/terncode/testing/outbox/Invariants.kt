@@ -51,6 +51,7 @@ internal class Invariants(private val world: OutboxWorld) {
         if (world.third) checkThird(id, status, track)
         when (status) {
             Status.NotDelivered -> {
+                if (!world.rules.isUrgent(id)) fail("$id was given up")
                 if (!track.isKnownAbsent) fail("$id is called not delivered and nobody looked (008.1)")
                 if (track.accepted && !track.mayHaveForgotten) fail("$id is called not delivered and was acknowledged")
                 if (track.sends == 0 && world.crashes == 0) fail("$id is called not delivered and was never sent")

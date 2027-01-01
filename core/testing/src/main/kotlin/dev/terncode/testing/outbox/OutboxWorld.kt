@@ -167,13 +167,6 @@ class OutboxWorld(private val factory: OutboxFactory, internal val strict: Boole
         settle()
     }
 
-    fun sendAgain(commandId: String) {
-        val before = outbox.status(commandId)
-        rules.tapped(commandId, before)
-        happens { ask { outbox.sendAgain(commandId) } ?: checkSame(commandId, before, "Send again") }
-        settle()
-    }
-
     fun discard(commandId: String): Boolean {
         val before = outbox.status(commandId)
         rules.discarding(commandId, before)

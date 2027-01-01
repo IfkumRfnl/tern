@@ -1,9 +1,10 @@
 # The oracle: T3's own code as the source of expected values
 
 Everything here runs T3 Code's TypeScript (MIT) in plain Node 26 against one commit, `tools/oracle/T3_REF`
-(now 2fe9f932, T3 origin/main of 2026-12-05). Goldens are committed; Kotlin tests need no Node.
+(the newest nightly when it was last moved). Goldens are committed; Kotlin tests need no Node.
 
 ```
+tools\newest-t3.ps1    # the newest nightly: moves T3_REF, stages it and makes every golden anew
 scripts\g.ps1 -Exec pwsh -NoProfile -File tools\oracle\setup.ps1    # once per T3_REF: stage and install
 scripts\g.ps1 -Exec pwsh -NoProfile -File tools\oracle\golden.ps1   # regenerate every golden
 ```
@@ -32,9 +33,10 @@ The oracle no longer needs it. What still reads the `.t3ref` working tree, and w
 in `core/markdown` TableTest (`apps/mobile/src/lib/highlights.generated.ts`). `tools/parity/gen_t3tools.py` already
 reads `origin/main` with `git show`. The rest of a full bump:
 
-1. The lead moves the clone: `git -C .t3ref checkout --detach <commit>` (the sparse set already holds every path in use).
-2. `tools/oracle/T3_REF`, `setup.ps1`, `golden.ps1`; read the golden diff; `core:protocol`, `core:sync`, `core:testing`.
-3. Re-record `fixtures/sessions` and `fixtures/frames` against the nightly of that commit (the main sandbox slot runs
-   the nightly of `T3_REF`), then step 2 again.
+1. `tools\newest-t3.ps1`; read the golden diff; `core:protocol`, `core:sync`, `core:testing`. The clone is only fetched.
+2. The live tests against the sandbox, which runs the newest nightly by itself.
+3. Record `fixtures/sessions` and `fixtures/frames` anew from that sandbox: `:cli:installDist`, then `tern pair <token of sandbox.ps1 pair>`,
+   `tern record all`, `tern probe all`; then step 1's goldens and tests again. This is how it came out (2027-01-02) that a
+   server bundles frames into an array.
 4. Ported Kotlin files name the commit they follow in their header; each moves only once it is checked against
    `git -C .t3ref diff <old>..<new> -- <its T3 file>`.

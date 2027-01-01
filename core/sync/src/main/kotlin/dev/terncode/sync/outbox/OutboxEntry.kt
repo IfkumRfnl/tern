@@ -8,7 +8,7 @@ import dev.terncode.sync.outbox.OutboxStatus.Unknown
 
 /**
  * One command and how far it got. Not changed once it is in the book: [with] makes the next one. [sends] and [firstSentAt]
- * count from the last Retry; [total], [firstServerAt] and [firstRollback] from the beginning.
+ * count from the last Retry, [total] from the beginning.
  */
 internal class OutboxEntry(var command: OutboxCommand, val effect: Effect, val isUrgent: Boolean, var status: OutboxStatus) : Cloneable {
     val id: String get() = command.commandId
@@ -22,23 +22,15 @@ internal class OutboxEntry(var command: OutboxCommand, val effect: Effect, val i
     var firstSentAt = 0L
     var lastSentAt = 0L
 
-    /** When the user pressed Retry or "Send the same message again", 0 if they did not: the clock starts there. */
+    /** When the user pressed Retry, 0 if they did not: the clock starts there. */
     var retriedAt = 0L
 
     /** How often in its life. A send that was stored and then did not happen counts. */
     var total = 0
 
-    /** The server's clock at the first send, and never later than that was. 0: not known. */
-    var firstServerAt = 0L
-
-    /** The last rollback of the thread as it was seen at the first send, "" for none. Null: not seen. */
-    var firstRollback: String? = null
-
     /** The user sent something else in the thread while this one was uncertain, or something behind it went out. */
     var overtaken = false
 
-    /** The user wants the identical command sent once more, and it has not been since. */
-    var isTapped = false
     var ackSequence = 0L
     var message = ""
 
@@ -56,7 +48,7 @@ internal class OutboxEntry(var command: OutboxCommand, val effect: Effect, val i
     /** The connection of the last send or refusal, until a look-up that counts. */
     var sentOn = NOWHERE
 
-    /** Looked for after the last send and the last refusal, as far back as it must be, and not there: in the window of this connection. */
+    /** Looked for after the last send and the last refusal, on this connection, and not there. */
     var isProvenAbsent = false
 
     /** The request was seen waiting, so its absence means something. */
@@ -65,19 +57,25 @@ internal class OutboxEntry(var command: OutboxCommand, val effect: Effect, val i
     /** Its reply is not waited for any longer: there was one, or it was said that it is overdue. */
     var isReplyOver = false
 
+    /** Of one that is not urgent: how often in a row it was refused, or could not be sent, and until when it pauses after that. */
+    var refusals = 0
+    var failures = 0
+    var pausedUntil = NEVER
+
     val everSent: Boolean get() = total > 0
 
     val isUnresolved: Boolean get() = status == Queued || status == InFlight || status == Unknown
 
-    /** A look-up can tell something about it: it may be there, or the user cannot take it back without one. */
-    val isUncertain: Boolean get() = status == Unknown || (status == Rejected && !isProvenAbsent && !wasRejectedBefore)
+    /**
+     * A look-up can tell something about it: it may be there, or the user cannot take it back without one. What is not
+     * urgent needs none: the identical command goes again until the server answers, and the server does it once.
+     */
+    val isUncertain: Boolean get() = isUrgent && (status == Unknown || (status == Rejected && !isProvenAbsent && !wasRejectedBefore))
 
     fun with(change: OutboxEntry.() -> Unit): OutboxEntry = (clone() as OutboxEntry).apply(change)
 
-    val lifetime: Long get() = if (isUrgent) WINDOW else DAY
-
-    /** An answer, an approval or a Stop also when the clock was set back: nobody knows how old it is (docs/decisions/011.13). */
-    fun isTooOld(now: Moment) = status == Queued && (age(now) > lifetime || (isUrgent && now.wall < since))
+    /** An answer, an approval or a Stop, also when the clock was set back: nobody knows how old it is (docs/decisions/011.13). */
+    fun isTooOld(now: Moment) = isUrgent && status == Queued && (age(now) > WINDOW || now.wall < since)
 
     fun age(now: Moment) = now.after(since, sinceElapsed)
 
@@ -90,8 +88,21 @@ internal class OutboxEntry(var command: OutboxCommand, val effect: Effect, val i
 
     private fun isFromLater(now: Moment) = (if (retriedAt > 0) retriedAt else firstSentAt) > now.wall
 
-    /** Within the three sends and two minutes, and nothing else was sent meanwhile. */
-    fun mayGoAgain(now: Moment) = !overtaken && sends < MAX_SENDS && clockAge(now) <= WINDOW && !(isUrgent && isFromLater(now))
+    /** An urgent one: within the three sends and two minutes, and nothing else was sent meanwhile. */
+    fun mayGoAgain(now: Moment) = !overtaken && sends < MAX_SENDS && clockAge(now) <= WINDOW && !isFromLater(now)
+
+    /** One that is not urgent: as T3's `threadOutboxRetryDelayMs`, one second after the first failure and sixteen at the most. */
+    fun pause(now: Moment) {
+        pausedUntil = now.elapsed + (FIRST_PAUSE shl minOf(failures, 4))
+        failures++
+    }
+
+    fun endPause() {
+        pausedUntil = NEVER
+        failures = 0
+    }
+
+    fun pauseLeft(now: Moment): Long = if (pausedUntil == NEVER) 0 else maxOf(pausedUntil - now.elapsed, 0)
 
     /** Also a receipt that is not urgent can be the command that makes the thread, if whoever built it did not say so. */
     val makesThread: Boolean get() = effect == Effect.Create || (effect == Effect.Receipt && !isUrgent)
@@ -102,13 +113,15 @@ internal class OutboxEntry(var command: OutboxCommand, val effect: Effect, val i
     fun item(canDiscard: Boolean): OutboxItem {
         // Nothing in a thread shows that such a command was done, so a look-up has proven nothing.
         val isUnseeable = effect == Effect.Receipt && status == NotDelivered
-        val mayHaveArrived = isUnseeable || (canDiscard && !isProvenAbsent && !wasRejectedBefore && (status == Unknown || status == Rejected))
+        val isOpen = status == Unknown || (isUrgent && status == Rejected && !wasRejectedBefore)
+        val mayHaveArrived = isUnseeable || (canDiscard && !isProvenAbsent && isOpen)
         return OutboxItem(command, status, message.takeIf { status == Rejected }, canDiscard, mayHaveArrived)
     }
 
     companion object {
-        /** The first send and two repeats (docs/decisions/006.7). */
+        /** Of an urgent one: the first send and two repeats (docs/decisions/006.7). Of any other: so many refusals in a row are a no. */
         const val MAX_SENDS = 3
+        private const val FIRST_PAUSE = 1_000L
         const val WINDOW = 120_000L
         const val DAY = 86_400_000L
 

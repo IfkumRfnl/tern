@@ -23,12 +23,9 @@ import dev.terncode.feature.composer.model.RequestAnswer
 import dev.terncode.feature.composer.model.ThreadReach
 import dev.terncode.feature.composer.model.ThreadSide
 import dev.terncode.feature.composer.model.answerNotice
-import dev.terncode.feature.composer.model.approvalTitle
-import dev.terncode.feature.composer.model.hasNoWords
+import dev.terncode.feature.composer.model.approvalOptions
 import dev.terncode.feature.composer.request.Guard
-import dev.terncode.feature.composer.request.CloseWhenOver
 import dev.terncode.feature.composer.request.rememberGuard
-import dev.terncode.feature.composer.request.reviewWays
 import dev.terncode.feature.composer.request.warnings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -119,43 +116,14 @@ class SeenRequestTest {
         }
     }
 
-    @Test fun `the sheet closes when the request says something else, is over or is answered`() {
-        for (next in listOf(command.copy(text = "rm -rf /"), command.copy(offer = options.offer), null, command.copy(answered = AnswerState.Sending))) {
-            val rig = rig(command)
-            var closed = 0
-            Headless { CloseWhenOver(rig.requests, command) { closed++ } }.use { ui ->
-                ui.frames(3)
-                assertEquals(0, closed)
-                rig.now(command.copy(place = "elsewhere"))
-                ui.frames(3)
-                assertEquals(0, closed, "the same one")
-                rig.now(next)
-                ui.frames(3)
-                assertEquals(1, closed, "$next")
-            }
-        }
-    }
+    // As in T3, whatever it asks
 
-    // Nothing to read
-
-    @Test fun `a request without words is not allowed, anywhere`() {
-        for (text in listOf("", " ", "\n\t ")) for (kind in listOf(ApprovalKind.Command, ApprovalKind.Other, ApprovalKind.Permission, ApprovalKind.FileRead, ApprovalKind.FileChange)) {
-            val r = ApprovalRequest("r", kind, text)
-            assertTrue(hasNoWords(r))
-            val ways = reviewWays(r)
-            assertFalse(ways.allow, "$kind")
-            assertTrue(ways.instead!!.startsWith("It came without words."), "it says so")
-            assertEquals(kind == ApprovalKind.FileChange, ways.changes, "and leads to the changes, or to the machine")
+    @Test fun `a request without words or with odd or endless ones is answered like any other`() {
+        for (r in listOf(command.copy(text = ""), command.copy(text = "ls \u202e"), command.copy(text = "x".repeat(200_000)))) for (o in approvalOptions(r)) {
             val rig = rig(r)
-            for (d in listOf(Decision.Accept, Decision.AcceptForSession, Decision.AcceptAlways)) rig.requests.decide(r, d)
-            assertTrue(rig.answers.isEmpty())
-            rig.requests.decide(r, Decision.Decline)
-            assertEquals(1, rig.answers.size, "denying needs no words")
+            rig.requests.decide(r, o.decision)
+            assertEquals(RequestAnswer.Decided(o.decision), rig.answers.single().answer)
         }
-        assertEquals("Change files?", approvalTitle(ApprovalRequest("r", ApprovalKind.FileChange, "")))
-        assertTrue(reviewWays(command).let { it.allow && it.instead == null })
-        assertFalse(reviewWays(command.copy(text = "x".repeat(100_001))).allow)
-        assertFalse(hasNoWords(FakeRequests.named("files") as ApprovalRequest))
     }
 
     // Only online and live
@@ -247,7 +215,7 @@ class SeenRequestTest {
         val r = command.copy(offer = ApprovalOffer(listOf(ApprovalOption(Decision.Accept, "Allow", "Deletes files"))))
         assertEquals(listOf("Deletes files"), warnings(r))
         assertEquals(listOf("Your answer was not sent", "Deletes files"), warnings(r.copy(answered = AnswerState.NotSent)))
-        assertEquals(listOf("Your answer was not delivered", "Holds characters that do not show", "Deletes files"), warnings(r.copy(answered = AnswerState.NotDelivered, text = "ls ​")))
+        assertEquals(listOf("Your answer was not delivered", "Deletes files"), warnings(r.copy(answered = AnswerState.NotDelivered)))
     }
 
     // Words that come back

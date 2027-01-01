@@ -21,7 +21,6 @@ class HeaderDoorTest {
         assertTrue(FakeMachine.signedBy(upgrade) != null)
         assertEquals(listOf("GET", "${rig.machine.base}ws"), listOf("htm", "htu").map { upgrade.proof!!.text(it) })
         assertEquals(setOf("clientSurface", "clientAppVersion", "clientDeviceType", "clientOs", "orchestrationProtocol", "clientCapabilities", "frameParts"), upgrade.query.keys, "nothing secret in the address")
-        assertTrue(rig.link.http.serverMillis()!! in System.currentTimeMillis() - 340_000..System.currentTimeMillis() - 320_000, "the proof says what time it is there")
         rig.peer().drop()
         rig.until("lost") { "closed" in rig.events }
         rig.on { socket.close() }

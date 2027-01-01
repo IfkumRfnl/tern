@@ -63,7 +63,6 @@ abstract class OutboxDamagedRowSuite(private val factory: OutboxFactory) {
             val second = world.send("second", B)
             world.online()
             world.runClean(THREADS)
-            assertEquals(listOf(1, 2), listOf(first, second).map { world.sends(it).size }.sorted())
             assertEquals(setOf(first, second), world.server.runs.map { it.commandId }.toSet())
             assertKept(world, row, "at the end")
         }

@@ -130,12 +130,11 @@ abstract class OutboxSizeSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `it is not touched, not retried, not sent again, and only the user removes it`() {
+    fun `it is not touched, not retried, and only the user removes it`() {
         val (world, _, bad) = unreadable(1)
         val row = world.disk[bad]
         world.online()
         world.retry(bad)
-        world.sendAgain(bad)
         world.offline(130)
         assertEquals(Status.Unreadable, world.outbox.status(bad))
         assertEquals(row, world.disk[bad])
@@ -183,7 +182,6 @@ abstract class OutboxSizeSuite(private val factory: OutboxFactory) {
             "unknown" to { world -> world.fates += NeverArrives; world.online(); world.send("hello") },
             "acknowledged" to { world -> world.online(); world.send("hello").also { world.answer() } },
             "rejected" to { world -> world.fates += RefusedEarly; world.online(); world.send("hello").also { world.answer() } },
-            "not delivered" to { world -> world.fates += NeverArrives; world.online(); world.send("hello").also { world.offline(130); world.online() } },
         )
     }
 }

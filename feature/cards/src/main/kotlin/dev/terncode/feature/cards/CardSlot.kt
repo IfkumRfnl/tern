@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import dev.terncode.design.components.AskedBox
 import dev.terncode.design.components.Button
 import dev.terncode.design.components.ButtonKind
 import dev.terncode.design.components.Chip
@@ -114,7 +115,7 @@ fun CardSlot(theme: Theme, card: ThreadCard, source: CardsSource, host: CardHost
                 is ThreadCard.Adopt -> Adopt(theme, card, answering)
                 is ThreadCard.Limit -> Limit(theme, card, answering, host)
                 is ThreadCard.Child -> Child(theme, card, host)
-                is ThreadCard.ChildApproval -> ChildApprovalCard(theme, card, answering, host)
+                is ThreadCard.ChildApproval -> ChildApprovalCard(theme, card, answering)
                 is ThreadCard.Stuck -> Stuck(theme, answering)
                 is ThreadCard.Guest -> Guest(theme, card, answering)
                 is ThreadCard.SignIn -> SignIn(theme, card, answering, host)
@@ -276,18 +277,26 @@ private fun Child(theme: Theme, card: ThreadCard.Child, host: CardHost) = Row(Mo
     Button(theme, "Open", kind = ButtonKind.Primary, small = true) { host.openThread(card.id) }
 }
 
-/** T3's `ChildApproval`: "Approval from {title}" over the request; Allow only where all of it is on the card. */
+/** T3's `ChildApproval`: "Approval from {title}" over the request, with every choice that the child's own card has. */
 @Composable
-private fun ChildApprovalCard(theme: Theme, card: ThreadCard.ChildApproval, answering: Answering, host: CardHost) {
+private fun ChildApprovalCard(theme: Theme, card: ThreadCard.ChildApproval, answering: Answering) {
     Text("Approval from ${card.title}", Type.labelM, theme.text.secondary, maxLines = 1)
     Title(theme, card.heading, card.why)
-    if (card.text.isNotBlank()) {
-        Text(card.text, Type.codeS, theme.text.primary, Modifier.fillMaxWidth().surface(theme.bg.base, theme.stroke.subtle, Radius.input).padding(10.dp))
+    if (card.text.isNotBlank()) AskedBox(theme, card.text)
+    card.warning?.let { Text(it, Type.labelS, theme.status.warning) }
+    if (card.choices.isEmpty()) {
+        Text("The provider process for this request is no longer available. Interrupt or restart the run to continue.", Type.labelM, theme.text.secondary)
+        return
     }
-    val busy = answering.busy
-    Two({ Button(theme, "Deny", it, enabled = card.deny && !busy) { answering.give(CardAnswer.Decide(false)) } }) {
-        if (card.allow) Button(theme, "Allow", it, ButtonKind.Primary, enabled = !busy) { answering.give(CardAnswer.Decide(true)) }
-        else Button(theme, "Review", it, ButtonKind.Primary) { host.openThread(card.threadId) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (c in card.choices) {
+            val kind = when (c.decision) {
+                "accept" -> ButtonKind.Primary
+                "decline" -> ButtonKind.Danger
+                else -> ButtonKind.Secondary
+            }
+            Button(theme, c.label, Modifier.fillMaxWidth(), kind, enabled = !answering.busy) { answering.give(CardAnswer.Decide(c.decision)) }
+        }
     }
 }
 

@@ -84,6 +84,9 @@ export function makeRepo(projectsDir, name, remote) {
     git('init', '-b', 'main');
     git('add', '-A');
     git('commit', '-m', 'Synthetic start');
+    // For what the server commits there by itself: the sandbox has no Git settings of its own.
+    git('config', 'user.name', 'Sandbox');
+    git('config', 'user.email', 'sandbox@example.invalid');
   }
   if (remote) {
     try { git('remote', 'add', 'origin', remote); } catch {}

@@ -37,9 +37,12 @@ class Recording(private val streams: Map<String, List<String>>, val historyPages
                 val body = entry["text"]?.jsonPrimitive?.contentOrNull
                 val http = entry["http"]?.jsonPrimitive?.contentOrNull
                 if (body != null && http != null && "/history?" in http && entry["status"]?.jsonPrimitive?.int == 200) pages += body
-                if (body == null || entry["dir"]?.jsonPrimitive?.contentOrNull != "<" || !body.startsWith("{\"_tag\":\"Chunk\"")) continue
-                val request = chunkRequest(body)
-                streams.getOrPut("${entry.getValue("s").jsonPrimitive.int}/$request") { ArrayList() } += chunkValues(body)
+                if (body == null || entry["dir"]?.jsonPrimitive?.contentOrNull != "<") continue
+                // Frames that waited for one another come as an array.
+                for (frame in if (body.startsWith("[")) RawJson.elements(body, 0) else listOf(body)) {
+                    if (!frame.startsWith("{\"_tag\":\"Chunk\"")) continue
+                    streams.getOrPut("${entry.getValue("s").jsonPrimitive.int}/${chunkRequest(frame)}") { ArrayList() } += chunkValues(frame)
+                }
             }
             return Recording(streams, pages)
         }

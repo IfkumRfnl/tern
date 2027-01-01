@@ -25,7 +25,6 @@ import dev.terncode.feature.composer.newthread.canLaunch
 import dev.terncode.feature.composer.newthread.findProjects
 import dev.terncode.feature.composer.newthread.projectOn
 import dev.terncode.feature.composer.request.Guard
-import dev.terncode.feature.composer.request.reviewLines
 import kotlinx.coroutines.launch
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -325,16 +324,5 @@ class NewThreadTest {
         assertTrue(canLaunch(state))
         source.dispatch(NewThreadAction.PickProject(ProjectRef("nowhere", "x")))
         assertFalse(canLaunch(state))
-    }
-}
-
-class ReviewLinesTest {
-    @Test fun `nothing is lost and no character is cut in two`() {
-        val long = "x".repeat(399) + "😀" + "y".repeat(900)
-        for (text in listOf("a\nb\n\nc", long, long + "\n" + long)) {
-            assertEquals(text.filter { it != '\n' }, reviewLines(text).joinToString(""))
-        }
-        assertTrue(reviewLines(long).none { it.isEmpty() || Character.isLowSurrogate(it[0]) || it.length > 400 })
-        assertEquals(listOf("a", "", "b"), reviewLines("a\n\nb"))
     }
 }

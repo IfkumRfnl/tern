@@ -208,6 +208,7 @@ class LiveCutTest {
             submitted += told.filter { it.startsWith("submitted ") }.map { it.substringAfter(' ') }
             LiveClient(directory.toFile()).use { next ->
                 next.begin()
+                threads.forEach { next.Shown(it).live() }
                 next.until("every message has an end", 60_000) { next.session.sync.commands().all { c -> next.session.sync.status(c) == OutboxStatus.Acked } || kick(next) }
             }
         }

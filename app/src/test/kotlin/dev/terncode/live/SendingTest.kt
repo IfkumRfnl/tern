@@ -24,7 +24,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -102,45 +101,17 @@ class SendingTest {
     }
 
     @Test
-    fun `while a message may have arrived it can be neither edited nor sent anew`() {
-        val rig = rig().bring()
-        rig.until("ready") { rig.machine.isOnline }
-        val composer = rig.onMain { LiveComposer(rig.backend, key) }
-        rig.onMain { composer.dispatch(ComposerAction.Send(message("m1"))) }
-        rig.until("sent") { rig.played.sent.size == 1 }
-        rig.played.lose(comesBack = false)
-        rig.until("unknown") { states(composer) == listOf("m1" to SendState.Unknown) }
-        rig.onMain { composer.dispatch(ComposerAction.TakeBack("m1")) }
-        rig.until("said") { rig.notices.isNotEmpty() }
-        rig.settle()
-        assertNull(composer.state.value.thread.given, "no words for a second message")
-        assertEquals(listOf("m1" to SendState.Unknown), states(composer))
-        rig.onMain { composer.dispatch(ComposerAction.Discard("m1")) }
-        rig.settle()
-        assertEquals(listOf("m1" to SendState.Unknown), states(composer), "offline is not `no look-up possible`")
-
-        // The machine is there again and has it.
-        rig.played.isThere = true
-        rig.onMain { composer.dispatch(ComposerAction.Retry("m1")) }
-        rig.until("looked up") { "t" in rig.played.threads }
-        assertEquals(1, rig.played.sent.size, "looked up first, not sent again")
-        rig.played.thread("t", PlayedMachine.window("t", 9, listOf("m1")), PlayedMachine.SYNCED)
-        rig.until("found") { composer.state.value.outgoing.isEmpty() }
-        assertEquals(1, rig.played.sent.size)
-    }
-
-    @Test
-    fun `what the machine was asked about and does not have goes again as it is`() {
+    fun `a message that may have been lost goes again as it is, as soon as the machine is there`() {
         val rig = rig().bring()
         rig.until("ready") { rig.machine.isOnline }
         val composer = rig.onMain { LiveComposer(rig.backend, key) }
         rig.onMain { composer.dispatch(ComposerAction.Send(message("m1"))) }
         rig.until("sent") { rig.played.sent.size == 1 }
         rig.played.lose(comesBack = true)
-        rig.until("again there") { rig.machine.isOnline && rig.played.subscribed.count { it == "t" } == 2 && "t" in rig.played.threads }
-        rig.played.thread("t", PlayedMachine.window("t", 9), PlayedMachine.SYNCED)
         rig.until("sent again") { rig.played.sent.size == 2 }
         assertEquals(rig.played.sent[0].command, rig.played.sent[1].command, "the identical command")
+        rig.onSync { rig.played.sent[1].reply(OutboxReply.Accepted(9)) }
+        rig.until("done") { states(composer) == listOf("m1" to SendState.Sent) }
     }
 
     @Test
@@ -153,13 +124,6 @@ class SendingTest {
         rig.onSync { rig.played.sent.single().reply(OutboxReply.Refused("no such model")) }
         rig.until("refused") { states(composer) == listOf("m1" to SendState.Refused) }
         assertEquals("no such model", composer.state.value.outgoing.single().note)
-        assertEquals(false, composer.state.value.outgoing.single().canEdit, "the thread was not looked up yet")
-        rig.onMain { composer.dispatch(ComposerAction.TakeBack("m1")) }
-        rig.settle()
-        assertNull(composer.state.value.thread.given)
-        rig.until("looked at") { "t" in rig.played.threads }
-        rig.played.thread("t", PlayedMachine.window("t", 9), PlayedMachine.SYNCED)
-        rig.until("looked up") { composer.state.value.outgoing.single().canEdit }
         rig.onMain { composer.dispatch(ComposerAction.TakeBack("m1")) }
         rig.until("taken") { composer.state.value.thread.given != null }
         assertEquals("my words", composer.state.value.thread.given!!.draft.text)
@@ -167,21 +131,18 @@ class SendingTest {
     }
 
     @Test
-    fun `where nobody can be asked the user may drop it, and it says that it may have arrived`() {
+    fun `one that may have arrived waits for the machine, and its words can be had back`() {
         val rig = rig().bring()
         rig.until("ready") { rig.machine.isOnline }
         val composer = rig.onMain { LiveComposer(rig.backend, key) }
-        rig.onMain { composer.dispatch(ComposerAction.Send(message("m1"))) }
+        rig.onMain { composer.dispatch(ComposerAction.Send(message("m1", "my words"))) }
         rig.until("sent") { rig.played.sent.size == 1 }
-        rig.played.lose(comesBack = true)
-        rig.until("looked at again") { rig.machine.isOnline && rig.played.subscribed.count { it == "t" } == 2 && "t" in rig.played.threads }
-        rig.played.refuseThread("t")
-        rig.until("unfindable", 30_000) { states(composer) == listOf("m1" to SendState.Unfindable) }
-        rig.until("dropped", 30_000) {
-            rig.onMain { composer.dispatch(ComposerAction.Discard("m1")) }
-            rig.settle()
-            composer.state.value.outgoing.isEmpty()
-        }
+        rig.played.lose(comesBack = false)
+        rig.until("waiting") { states(composer) == listOf("m1" to SendState.Unknown) }
+        rig.onMain { composer.dispatch(ComposerAction.TakeBack("m1")) }
+        rig.until("taken") { composer.state.value.thread.given != null }
+        assertEquals("my words", composer.state.value.thread.given!!.draft.text)
+        rig.until("gone") { composer.state.value.outgoing.isEmpty() && rig.onSync { rig.machine.commands("t") }.isEmpty() }
         assertEquals(1, rig.played.sent.size)
     }
 
@@ -322,36 +283,6 @@ class SendingTest {
         rig.until("sent") { rig.played.sent.size == 1 }
         assertEquals("tern-deep", (json(rig.played.sent.single().command.payload)["modelSelection"] as JsonObject).s("model"))
         assertEquals(OutboxStatus.InFlight, rig.onSync { rig.machine.commands("t") }.single().status)
-    }
-
-    @Test
-    fun `what cannot be proven is sent again by a tap, as the identical command`() {
-        val rig = rig().bring()
-        rig.until("ready") { rig.machine.isOnline }
-        val composer = rig.onMain { LiveComposer(rig.backend, key, patience = 300) }
-        rig.onMain { composer.dispatch(ComposerAction.Send(message("m1"))) }
-        rig.until("sent") { rig.played.sent.size == 1 }
-        rig.played.lose(comesBack = false)
-        rig.until("unknown") { states(composer) == listOf("m1" to SendState.Unknown) }
-        // Overtaken: from now on it never goes by itself.
-        rig.onMain { composer.dispatch(ComposerAction.Send(message("m2", "second"))) }
-        rig.settle()
-        rig.played.isThere = true
-        rig.onMain { composer.dispatch(ComposerAction.Retry("m1")) }
-        rig.until("looked at") { rig.machine.isOnline && rig.played.subscribed.count { it == "t" } == 2 && "t" in rig.played.threads }
-        // The newest rows only: that m1 is not among them proves nothing.
-        rig.played.thread("t", PlayedMachine.window("t", 9, hasMore = true), PlayedMachine.SYNCED)
-        rig.until("offered") { states(composer).first() == "m1" to SendState.Unproven }
-        assertEquals(1, rig.played.sent.count { it.command.messageId == "m1" })
-        rig.onMain { composer.dispatch(ComposerAction.TakeBack("m1")) }
-        rig.settle()
-        assertNull(composer.state.value.thread.given, "still no second message")
-        rig.until("the next one has passed it") { rig.played.sent.last().command.messageId == "m2" }
-        rig.onSync { rig.played.sent.last().reply(OutboxReply.Accepted(10)) }
-        rig.onMain { composer.dispatch(ComposerAction.Retry("m1")) }
-        rig.until("sent again") { rig.played.sent.count { it.command.messageId == "m1" } == 2 }
-        val both = rig.played.sent.filter { it.command.messageId == "m1" }.map { it.command }
-        assertEquals(both[0], both[1])
     }
 
     @Test

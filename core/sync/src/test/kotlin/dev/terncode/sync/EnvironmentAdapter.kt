@@ -73,7 +73,6 @@ class EnvironmentAdapter(private val ports: EnvironmentPorts, starts: Boolean) :
 
         override fun shell(request: ShellRequest, done: (ShellLoad) -> Unit) = Cancellable { }.also { done(ShellLoad.Failed) }
 
-        override fun serverMillis() = ports.clock.serverMillis()
     }
 
     private val cache = object : SyncStore {
@@ -107,7 +106,7 @@ class EnvironmentAdapter(private val ports: EnvironmentPorts, starts: Boolean) :
 
                 override fun replyOverdue(commandId: String) = ports.server.replyOverdue(commandId)
             },
-            Words.store(ports.store), ports.clock::nowMillis, ports.ids::next, ports.listener::changed, serverMillis = ports.clock::serverMillis,
+            Words.store(ports.store), ports.clock::nowMillis, ports.ids::next, ports.listener::changed,
         ),
     ) { _, _ -> }
 
@@ -138,8 +137,6 @@ class EnvironmentAdapter(private val ports: EnvironmentPorts, starts: Boolean) :
     override fun create(create: CreateThread) = sync.submit(Words.new(create))
 
     override fun retry(commandId: String) = sync.retry(commandId)
-
-    override fun sendAgain(commandId: String) = sync.sendAgain(commandId)
 
     override fun discard(commandId: String) = sync.discard(commandId)
 

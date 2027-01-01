@@ -7,8 +7,6 @@ import dev.terncode.calls.MachineCalls
 import dev.terncode.calls.asText
 import dev.terncode.calls.at
 import dev.terncode.calls.fields
-import dev.terncode.calls.flag
-import dev.terncode.calls.maybe
 import dev.terncode.calls.value
 import dev.terncode.feature.thread.model.ToolIcon
 import dev.terncode.feature.thread.view.AttachmentMark
@@ -31,9 +29,9 @@ internal class ToolIconDesk(private val calls: MachineCalls, private val picture
     override fun ready(icon: ToolIcon, dark: Boolean, side: Int): ImageBitmap? = markOf(icon, dark)?.let { pictures.ready(it, side) }
 
     override suspend fun load(icon: ToolIcon, dark: Boolean, side: Int): ImageBitmap? {
-        // What the machine says of its gateway, and the machine itself, are waited for as long as the row is in sight.
+        // What the machine says of its servers, and the machine itself, are waited for as long as the row is in sight.
         if (icon is ToolIcon.Server) {
-            calls.config.first { it.at("settings").maybe("mcpGatewayEnabled") != null }
+            calls.config.first { it["settings"] != null }
             calls.online.first { it }
             askServers()
         } else if (icon is ToolIcon.App && ready(icon, dark, side) == null) calls.online.first { it }
@@ -51,9 +49,9 @@ internal class ToolIconDesk(private val calls: MachineCalls, private val picture
         is ToolIcon.Server -> servers[icon.name]
     }
 
-    /** Once for all rows. Only a machine whose gateway is on knows them. */
+    /** Once for all rows. Most machines have no servers, so they are never asked (as T3 does). */
     private suspend fun askServers() = asking.withLock {
-        if (!calls.config.value.at("settings").flag("mcpGatewayEnabled") || askedAt != 0L && now() - askedAt < PAUSE) return@withLock
+        if (calls.config.value.at("settings", "mcpServers").fields.isEmpty() || askedAt != 0L && now() - askedAt < PAUSE) return@withLock
         val answer = calls.ask("mcpGateway.serverIcons").value
         if (answer == null && !calls.online.value) return@withLock
         askedAt = now()

@@ -1,15 +1,10 @@
 package dev.terncode.feature.files
 
-import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.text.Html
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,10 +34,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import dev.terncode.design.components.Button
 import dev.terncode.design.components.Text
 import dev.terncode.design.picture.ZoomedPicture
@@ -51,17 +44,14 @@ import dev.terncode.design.overlay.Overlays
 import dev.terncode.design.page.PageWords
 import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.Type
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun LocalFile(theme: Theme, kind: FileKind, file: File, host: FileHost, modifier: Modifier, overlays: Overlays? = null, onEntry: (File) -> Unit = {}) {
@@ -246,53 +236,3 @@ private fun bookOf(file: File): List<String> = ZipFile(file).use { z ->
 }
 
 private fun attribute(tag: String, name: String): String = Regex("\\b$name=\"([^\"]*)\"").find(tag)?.groupValues?.get(1).orEmpty()
-
-/**
- * A page without scripts and without a network. With [page] (its path in the workspace) it loads its styles, pictures and
- * fonts beside it through the machine ([load]), as T3's preview does ([HtmlPreview]); nothing else is fetched. A tapped link
- * goes to [onLink]; no other navigation happens.
- */
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-internal fun WebPreview(theme: Theme, html: String, modifier: Modifier, page: String? = null, load: suspend (String) -> File? = { null }, onLink: (HtmlPreview.Link) -> Unit = {}) = AndroidView(
-    factory = { context ->
-        WebView(context).apply {
-            settings.javaScriptEnabled = false
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.blockNetworkLoads = true
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
-            setBackgroundColor(theme.bg.base.toArgb())
-            webViewClient = object : WebViewClient() {
-                // Only a tap leads anywhere (not a page's own refresh), and out of the preview.
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (request.isForMainFrame && request.hasGesture()) HtmlPreview.linkOf(request.url.toString())?.let { link -> view.post { onLink(link) } }
-                    return true
-                }
-
-                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                    (view.parent as? android.view.ViewGroup)?.removeView(view)
-                    return true
-                }
-
-                // Not on the main thread: a workspace file may wait for the machine here.
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                    if (request.url.scheme == "data" || request.url.scheme == "about") return null
-                    val path = page?.let { HtmlPreview.served(it, request.url.toString()) } ?: return nothing()
-                    val file = runBlocking { withTimeoutOrNull(30_000) { load(path) } } ?: return nothing()
-                    return try {
-                        WebResourceResponse(HtmlPreview.typeOf(path), if (HtmlPreview.isText(path)) "utf-8" else null, file.inputStream())
-                    } catch (_: java.io.IOException) {
-                        nothing()
-                    }
-                }
-            }
-        }
-    },
-    modifier, onRelease = { it.destroy() },
-) { it.loadDataWithBaseURL(page?.let(HtmlPreview::baseOf), html, "text/html", "utf-8", null) }
-
-private fun nothing() = WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))

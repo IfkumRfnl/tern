@@ -46,8 +46,8 @@ class BuildRulesTest {
             val others = File(root, dir).walkTopDown().onEnter { it.name != "build" }.filter { it.name == "AndroidManifest.xml" && it != File(root, "app/src/main/AndroidManifest.xml") }
             for (m in others) assertFalse("<service" in m.readText() || "FOREGROUND_SERVICE" in m.readText(), m.path)
         }
-        assertEquals(listOf(".live.ThreadsWidget" to "false", ".live.UsageWidget" to "false", ".widgets.HomeWidgetProvider" to "false", ".widgets.HomeWidgetReceiver" to "false", ".live.UpdateAnswer" to "false", ".live.StopCopy" to "false"), Regex("<receiver android:name=\"([^\"]+)\" android:exported=\"([a-z]+)\"").findAll(main).map { it.groupValues[1] to it.groupValues[2] }.toList())
-        assertEquals(6, Regex("<receiver").findAll(main).count())
+        assertEquals(listOf(".live.ThreadsWidget" to "false", ".live.UsageWidget" to "false", ".widgets.HomeWidgetProvider" to "false", ".widgets.HomeWidgetReceiver" to "false", ".live.UpdateAnswer" to "false", ".live.StopCopy" to "false", ".live.Updated" to "false"), Regex("<receiver android:name=\"([^\"]+)\" android:exported=\"([a-z]+)\"").findAll(main).map { it.groupValues[1] to it.groupValues[2] }.toList())
+        assertEquals(7, Regex("<receiver").findAll(main).count())
         val bench = text("app/src/bench/AndroidManifest.xml")
         assertFalse("s5" in bench.lowercase() || "<receiver" in bench || "unifiedpush" in bench || "<queries" in bench, bench)
     }

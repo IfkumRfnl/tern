@@ -121,13 +121,13 @@ internal class ThreadComposer(private val id: String, private val base: Composer
         val line = sendLine(m.state, m.note, m.canEdit) ?: return null
         val tone = when {
             line.bad -> SendTone.Bad
-            m.state == SendState.Waiting || m.state == SendState.Retrying || m.state == SendState.Unknown || m.state == SendState.Unproven || m.state == SendState.Unfindable -> SendTone.Warning
+            m.state == SendState.Waiting || m.state == SendState.Retrying || m.state == SendState.Unknown -> SendTone.Warning
             else -> SendTone.Quiet
         }
         val mark = when (m.state) {
             SendState.Sent -> SendMark.Sent
-            SendState.Retrying, SendState.Unknown, SendState.Unproven -> SendMark.Retrying
-            SendState.NotDelivered, SendState.NotSent, SendState.Refused, SendState.Unfindable, SendState.Unreadable -> SendMark.Failed
+            SendState.Retrying, SendState.Unknown -> SendMark.Retrying
+            SendState.NotDelivered, SendState.NotSent, SendState.Refused, SendState.Unreadable -> SendMark.Failed
             SendState.Sending, SendState.Waiting, SendState.Done -> null
         }
         return SendLine(line.text, tone, mark, line.retry, line.edit, line.discard)

@@ -1,6 +1,6 @@
 package dev.terncode.testing.session
 
-import dev.terncode.testing.outbox.SendMessage
+import dev.terncode.testing.outbox.AnswerRequest
 import dev.terncode.testing.outbox.Status
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -10,15 +10,14 @@ import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
-/** Decision 011.3 with streams that fail in every way: when the user may go on, and how often the thread is asked for meanwhile. */
+/** Decision 011.3 for an answer, with streams that fail in every way: when the user may go on, and how often the thread is asked for meanwhile. */
 abstract class SlowLookUpSuite(private val factory: EnvironmentFactory) {
     /** Sent, lost, two minutes later there is a socket, and from then on the stream fails. */
     private fun failing(trouble: (ValueSink) -> Unit): Pair<SessionWorld, String> {
         val world = SessionWorld(factory)
         world.threads[T] = WindowedThread(T, 10)
-        world.flood(T, 5, from = world.clock.serverMillis() - 3_600_000)
         world.connect()
-        val id = world.environment.submit(SendMessage(T, "hello"))
+        val id = world.environment.submit(AnswerRequest(T, "request-1", "accept"))
         world.disconnect()
         world.pass(130)
         world.threads.getValue(T).trouble = trouble
@@ -60,17 +59,6 @@ abstract class SlowLookUpSuite(private val factory: EnvironmentFactory) {
         val count = attempts(world, from)
         assertTrue(count in 6..14, "$count attempts in ten minutes")
         assertEquals(Status.Unknown, world.status(id))
-    }
-
-    @TestFactory
-    fun `what the server shows in the end is believed`() = tests { world, id ->
-        world.arrives(T, world.sent.single().messageId!!)
-        world.pass(300)
-        world.threads.getValue(T).trouble = null
-        world.pass(75)
-        assertTrue(world.status(id).let { it == null || it == Status.Confirmed }, "${world.status(id)}")
-        assertEquals(1, world.sent.size)
-        assertTrue(world.openStreams.isEmpty(), "it left the thread open")
     }
 
     @TestFactory

@@ -219,9 +219,6 @@ class InboxTest {
         rig.onSync { rig.played.sent.single().reply(OutboxReply.Refused("it runs")) }
         rig.until("back") { rig.row("t")!!.bucket == Bucket.Recent }
         rig.until("told") { rig.notices.any { "it runs" in it } }
-        // Dropped once the thread was looked up after the refusal.
-        rig.until("looked at") { "t" in rig.played.threads }
-        rig.played.thread("t", PlayedMachine.window("t"), PlayedMachine.SYNCED)
         rig.until("nothing left") { rig.onSync { rig.machine.commandsByThread() }.isEmpty() }
         assertEquals(1, rig.notices.size, "told once")
     }

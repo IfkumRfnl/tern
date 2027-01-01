@@ -24,12 +24,6 @@ interface OutboxUnderTest {
     fun retry(commandId: String)
 
     /**
-     * The user chose "Send the same message again" on [Status.Unknown], also on one that was overtaken: the identical command
-     * goes out once more (011.1). Nothing for any other command.
-     */
-    fun sendAgain(commandId: String): Unit = laterRound("sendAgain")
-
-    /**
      * The user takes a command back (Discard, or Edit, which sends another one with [SendMessage.replaces]). False: refused,
      * because the command may have arrived (008.1). True: it is gone or held, and is never sent again. A command that is held
      * must keep what replaces it from going out until the look-up. Since 011.1 and 011.2 what was sent is not held either: false

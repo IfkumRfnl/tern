@@ -159,7 +159,7 @@ class CheckpointItem : TurnItem() {
     @Required var checkpointId: Id = ""; internal set
     @Required var scopeId: Id = ""; internal set
     var files: List<CheckpointFile> = emptyList()
-    var filesTotal: CheckpointFileTotals? = null; internal set
+    var filesTotal: CheckpointFileTotals? = null
     var filesOmitted: Boolean = false
 }
 

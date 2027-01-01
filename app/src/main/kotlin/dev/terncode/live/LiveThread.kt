@@ -199,6 +199,7 @@ internal class LiveThread(private val backend: Backend, private val key: ThreadK
         isCaughtUp = false
         backend.on(env, {}) { machine ->
             if (isOver) return@on
+            machine.wanted()
             val from = System.nanoTime()
             var isFirst = true
             isBeingMade = isBeingMade || machine.commands(id).any { SentCommands.head(it)?.type.let { type -> type == "thread.create" || type == "thread.fork" } }

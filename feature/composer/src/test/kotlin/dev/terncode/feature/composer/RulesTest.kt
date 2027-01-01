@@ -1,7 +1,5 @@
 package dev.terncode.feature.composer
 
-import dev.terncode.design.text.PlainText
-import dev.terncode.feature.composer.model.AnswerState
 import dev.terncode.feature.composer.model.HAS_NOT_LEFT
 import dev.terncode.feature.composer.model.MAY_HAVE_ARRIVED
 import dev.terncode.feature.composer.model.ApprovalKind
@@ -25,21 +23,18 @@ import dev.terncode.feature.composer.model.SendState
 import dev.terncode.feature.composer.model.Skill
 import dev.terncode.feature.composer.model.SlashCommand
 import dev.terncode.feature.composer.model.Suggestions
-import dev.terncode.feature.composer.model.answerable
 import dev.terncode.feature.composer.model.approvalTitle
 import dev.terncode.feature.composer.model.kept
 import dev.terncode.feature.composer.model.mentionOf
-import dev.terncode.feature.composer.model.moreOptions
+import dev.terncode.feature.composer.model.approvalOptions
 import dev.terncode.feature.composer.model.offersAllow
 import dev.terncode.feature.composer.model.sendChoices
 import dev.terncode.feature.composer.model.sendLine
 import dev.terncode.feature.composer.model.sendMode
-import dev.terncode.feature.composer.model.showsItself
 import dev.terncode.feature.composer.model.wireText
 import dev.terncode.feature.composer.search.Suggestion
 import dev.terncode.feature.composer.search.suggestions
 import dev.terncode.feature.composer.search.triggerAt
-import dev.terncode.feature.inbox.model.commandFits
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -99,22 +94,19 @@ class SendRulesTest {
         assertEquals(listOf(SendChoice.Restart, SendChoice.Queue), sendChoices(RunActivity(true, canSteer = false)))
     }
 
-    @Test fun `a message that may have arrived cannot be edited`() {
-        assertTrue(sendLine(SendState.NotDelivered)!!.edit)
-        assertTrue(sendLine(SendState.NotSent)!!.edit)
-        assertTrue(sendLine(SendState.Refused, "no")!!.edit)
-        assertEquals("Refused: no", sendLine(SendState.Refused, "no")!!.text)
-        assertFalse(sendLine(SendState.Refused, "no", canEdit = false)!!.edit || sendLine(SendState.NotDelivered, canEdit = false)!!.edit)
-        assertEquals("Send again", sendLine(SendState.Unproven)!!.retry)
-        // Dropped only where nobody can be asked, and never edited: it may have arrived.
-        assertEquals(listOf(SendState.Unfindable, SendState.Unreadable), SendState.entries.filter { sendLine(it)?.discard == MAY_HAVE_ARRIVED })
+    @Test fun `a message is edited or dropped until the machine has it, with a warning where that is not known`() {
+        for (s in listOf(SendState.Waiting, SendState.Retrying, SendState.Unknown, SendState.NotDelivered, SendState.NotSent, SendState.Refused)) {
+            assertTrue(sendLine(s)!!.edit, s.name)
+            // One that never left can always be taken back.
+            assertEquals(s == SendState.NotSent, sendLine(s, canEdit = false)!!.edit, s.name)
+        }
+        assertEquals(listOf(SendState.Retrying, SendState.Unknown, SendState.Unreadable), SendState.entries.filter { sendLine(it)?.discard == MAY_HAVE_ARRIVED })
         assertEquals(listOf(SendState.Waiting), SendState.entries.filter { sendLine(it)?.discard == HAS_NOT_LEFT })
-        for (s in SendState.entries - SendState.Waiting - SendState.NotDelivered - SendState.NotSent - SendState.Refused) assertFalse(sendLine(s)?.edit == true, s.name)
+        assertEquals("Refused: no", sendLine(SendState.Refused, "no")!!.text)
         assertEquals("Not confirmed, retrying", sendLine(SendState.Retrying)?.text)
-        assertNull(sendLine(SendState.Retrying)?.retry)
-        assertEquals("Not delivered", sendLine(SendState.NotDelivered)?.text)
-        // "Not delivered" is said of nothing else (decision 008, 1).
-        assertEquals(1, SendState.entries.count { sendLine(it)?.text == "Not delivered" })
+        assertEquals("Waiting for Desk", sendLine(SendState.Unknown, "Desk")?.text)
+        // It goes again by itself.
+        for (s in listOf(SendState.Waiting, SendState.Retrying, SendState.Unknown)) assertNull(sendLine(s)?.retry, s.name)
         assertNull(sendLine(SendState.Done))
     }
 }
@@ -161,76 +153,12 @@ class RequestRulesTest {
         assertEquals("Change 1 file?", approvalTitle(ApprovalRequest("r", ApprovalKind.FileChange, "", files = listOf(ChangedFile("a", 1, 0)))))
     }
 
-    @Test fun `a command must show itself`() {
-        for (ok in listOf("pnpm test --filter upload", "a \\\n  b\n\nc", "echo \"ü → 1\"")) assertTrue(showsItself(command(ok)), ok)
-        for (bad in listOf(
-            "", "  ", " ls", "ls ", "ls \nrm", "ls\n", "\nls", "ls\r\nrm", "a\tb", "ls ‮ fr- mr", "ls​-a", "ls א", "lś",
-            "ls -a", "ls ㅤ", "ls⠀", "\u001b[8m", "ls \ud800", "ls  rm", "x".repeat(2_001),
-        )) assertFalse(showsItself(command(bad)), bad.take(20).map { it.code.toString(16) }.joinToString(" "))
-    }
-
-    @Test fun `files must all stand on the card`() {
-        fun files(vararg paths: String) = showsItself(ApprovalRequest("r", ApprovalKind.FileChange, "", files = paths.map { ChangedFile(it, 1, 1) }))
-        assertTrue(files("src/a.ts", "b", "c", "d"))
-        assertFalse(files("a", "b", "c", "d", "e"))
-        assertFalse(files())
-        assertFalse(files("src/‮ts.a"))
-    }
-
-    @Test fun `the provider's own choices`() {
-        val once = ApprovalOption(Decision.Accept, "Allow once")
-        val always = ApprovalOption(Decision.AcceptAlways, "Always", "Writes a rule")
-        val no = ApprovalOption(Decision.Decline, "No")
-        val r = command("ls").copy(offer = ApprovalOffer(listOf(once, always, no)))
-        assertEquals(listOf(always), moreOptions(r, true))
-        assertTrue(offersAllow(r))
-        assertFalse(offersAllow(r.copy(offer = ApprovalOffer(listOf(always, no)))))
-        assertEquals(listOf(Decision.AcceptForSession), moreOptions(command("ls"), true).map { it.decision })
-        // T3's own label, whatever is asked: nothing is said about how far it reaches.
-        for (k in ApprovalKind.entries) assertEquals(ApprovalOption(Decision.AcceptForSession, "Allow session"), moreOptions(ApprovalRequest("r", k, "ls"), true).single())
-    }
-}
-
-class MoreOptionsTest {
-    private val cancel = ApprovalOption(Decision.Cancel, "Stop")
-    private val session = ApprovalOption(Decision.AcceptForSession, "This session")
-    private val r = ApprovalRequest("r", ApprovalKind.Command, "ls", offer = ApprovalOffer(listOf(session, cancel)))
-
-    @Test fun `what is not whole in sight cannot be allowed from the overflow either`() {
-        assertEquals(listOf(session, cancel), moreOptions(r, true))
-        assertEquals(listOf(cancel), moreOptions(r, false))
-        assertEquals(emptyList<ApprovalOption>(), moreOptions(r.copy(offer = ApprovalOffer()), false))
-    }
-
-    @Test fun `nothing where an answer may be on its way or nobody listens`() {
-        assertEquals(emptyList<ApprovalOption>(), moreOptions(r.copy(answered = AnswerState.Unknown), true))
-        assertEquals(emptyList<ApprovalOption>(), moreOptions(r.copy(offer = ApprovalOffer(live = false)), true))
-        assertTrue(answerable(r.copy(answered = AnswerState.NotSent)))
-    }
-}
-
-class PlainTextTest {
-    /** The inbox has a check of its own until it uses this one: both must say the same about every character. */
-    @Test fun `the same as the inbox for every character`() {
-        for (c in 0..0x10FFFF) {
-            val s = "a" + String(Character.toChars(c)) + "b"
-            assertEquals(commandFits(s, Float.MAX_VALUE) { 1f }, PlainText.lineShowsItself(s), "U+%04X".format(c))
-        }
-        for (s in listOf("", " ", " a", "a ", "a b")) assertEquals(commandFits(s, Float.MAX_VALUE) { 1f }, PlainText.lineShowsItself(s), "'$s'")
-    }
-
-    private fun named(s: String) = PlainText.parts(s).joinToString("") { if (it.named) "<${it.text}>" else it.text }
-
-    @Test fun `what is not seen has a name`() {
-        assertEquals("a<\\b\\e>[2K<U+0000>", named("a\b\u001b[2K\u0000"))
-        assertEquals("a<U+202E>b<U+200B>", named("a‮b​"))
-        assertEquals("ls<␣␣>", named("ls  "))
-        assertEquals("a b", named("a b"))
-        assertEquals("<U+E0041>", named("󠁁"))
-        assertEquals("x<U+D800>", named("x\ud800"))
-        assertEquals("", named(""))
-        // Nothing is lost: what is not named is the text itself.
-        assertEquals("git commit -m 'café 漢字'", named("git commit -m 'café 漢字'"))
+    @Test fun `every choice is a button, the provider's own or T3's usual ones`() {
+        assertEquals(listOf("Allow once", "Allow session", "Decline"), approvalOptions(command("ls")).map { it.label })
+        val own = listOf(ApprovalOption(Decision.AcceptAlways, "Always", "Writes a rule"), ApprovalOption(Decision.Cancel, "Stop"))
+        val r = command("ls").copy(offer = ApprovalOffer(own))
+        assertEquals(own, approvalOptions(r))
+        assertFalse(offersAllow(r))
     }
 }
 

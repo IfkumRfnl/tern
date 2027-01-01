@@ -31,12 +31,18 @@ object Fixtures {
 
     fun golden(name: String): JsonElement = Json.parseToJsonElement(file("golden/$name.json").readText())
 
+    /** The frames of one message: a server sends those that waited for one another as an array. */
+    fun frames(text: String): List<JsonObject> = when (val message = Json.parseToJsonElement(text)) {
+        is JsonArray -> message.map { it.jsonObject }
+        is JsonObject -> listOf(message)
+        else -> emptyList()
+    }
+
     /** Values of every subscription to [tag], per subscription in the order they were opened, as raw text slices. */
     fun values(session: String, tag: String): List<List<String>> {
         val open = LinkedHashMap<String, MutableList<String>>()
         for (e in entries("sessions/$session.jsonl")) {
-            val frame = Json.parseToJsonElement(e.text ?: continue) as? JsonObject ?: continue
-            when {
+            for (frame in frames(e.text ?: continue)) when {
                 e.outgoing && frame.str("_tag") == "Request" && frame.str("tag") == tag -> open["${e.socket}/${frame.str("id")}"] = ArrayList()
                 e.incoming && frame.str("_tag") == "Chunk" ->
                     open["${e.socket}/${frame.str("requestId")}"]?.addAll(frame.getValue("values").jsonArray.map { it.toString() })

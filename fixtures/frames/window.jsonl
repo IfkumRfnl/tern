@@ -1,7 +1,7 @@
-{"t":5189,"note":"long run ended, nothing acked","chunks":8,"values":22,"valuesOnAckedSocket":290}
-{"t":5692,"note":"one ack","chunks":9,"values":290}
-{"t":11211,"note":"second run, no acks yet","newChunks":8,"eventsOnAckedSocket":681}
-{"t":13714,"note":"second run, 0 acks at once","chunksReleased":0,"eventsOnAckedSocket":878}
-{"t":16227,"note":"second run, 1 acks at once","chunksReleased":1,"eventsOnAckedSocket":1070}
-{"t":18728,"note":"second run, 2 acks at once","chunksReleased":2,"eventsOnAckedSocket":1256}
-{"t":21229,"note":"second run, 3 acks at once","chunksReleased":3,"eventsOnAckedSocket":1449}
+{"t":4966,"note":"long run ended, nothing acked","chunks":8,"values":23,"valuesOnAckedSocket":298}
+{"t":5470,"note":"one ack","chunks":9,"values":298}
+{"t":10986,"note":"second run, no acks yet","newChunks":8,"eventsOnAckedSocket":672}
+{"t":13487,"note":"second run, 0 acks at once","chunksReleased":0,"eventsOnAckedSocket":863}
+{"t":15991,"note":"second run, 1 acks at once","chunksReleased":1,"eventsOnAckedSocket":1046}
+{"t":18492,"note":"second run, 2 acks at once","chunksReleased":2,"eventsOnAckedSocket":1240}
+{"t":21003,"note":"second run, 3 acks at once","chunksReleased":3,"eventsOnAckedSocket":1444}

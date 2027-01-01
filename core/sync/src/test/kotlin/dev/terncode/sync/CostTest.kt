@@ -167,7 +167,6 @@ class CostTest {
             override val sequence get() = 0L
             override fun hasMessage(messageId: String) = false
             override fun isPending(requestId: String) = false
-            override fun showsAllSince(serverMillis: Long?) = true
         }
         fun once(thread: String) {
             val command = outbox.submit(NewCommand(thread, Effect.Message) { c, m -> "$c$m" })

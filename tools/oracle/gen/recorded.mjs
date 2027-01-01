@@ -15,12 +15,15 @@ export function read(file) {
     const entry = JSON.parse(line);
     if (entry.http !== undefined && /\/history\?/.test(entry.http) && entry.status === 200) pages.push(entry);
     if (entry.dir === undefined) continue;
-    let frame;
-    try { frame = JSON.parse(entry.text); } catch { continue; }
-    const key = `${entry.s}/${frame.id ?? frame.requestId}`;
-    if (entry.dir === '>' && frame._tag === 'Request' && /subscribe(Thread|Shell)$/.test(frame.tag)) {
-      open.set(key, { shell: frame.tag.endsWith('Shell'), socket: entry.s, request: frame.id, input: frame.payload, values: [] });
-    } else if (entry.dir === '<' && frame._tag === 'Chunk') open.get(key)?.values.push(...frame.values);
+    let message;
+    try { message = JSON.parse(entry.text); } catch { continue; }
+    // A server since T3 #69969 sends frames that wait for one another as an array.
+    for (const frame of Array.isArray(message) ? message : [message]) {
+      const key = `${entry.s}/${frame.id ?? frame.requestId}`;
+      if (entry.dir === '>' && frame._tag === 'Request' && /subscribe(Thread|Shell)$/.test(frame.tag)) {
+        open.set(key, { shell: frame.tag.endsWith('Shell'), socket: entry.s, request: frame.id, input: frame.payload, values: [] });
+      } else if (entry.dir === '<' && frame._tag === 'Chunk') open.get(key)?.values.push(...frame.values);
+    }
   }
   return { subscriptions: [...open.values()], pages };
 }

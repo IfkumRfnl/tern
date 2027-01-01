@@ -3,7 +3,6 @@ package dev.terncode.testing.outbox
 import dev.terncode.testing.outbox.Fate.AnswerLost
 import dev.terncode.testing.outbox.Fate.Hangs
 import dev.terncode.testing.outbox.Fate.NeverArrives
-import dev.terncode.testing.outbox.OutboxWorld.Companion.DAY
 import dev.terncode.testing.outbox.OutboxWorld.Companion.WINDOW
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -213,38 +212,6 @@ abstract class OutboxRequestSuite(private val factory: OutboxFactory) {
         world.offline(1)
         world.runClean(THREADS)
         assertEquals(1, world.sends(id).size)
-    }
-
-    @Test
-    fun `an older message waits for the user's tap, which sends it under its old id`() {
-        for (restart in listOf(false, true)) {
-            val world = world()
-            val id = world.send("hello")
-            if (restart) world.crash()
-            world.now += DAY + 1
-            world.online()
-            world.runClean(THREADS)
-            assertEquals(Status.NotSent, world.status(id))
-            assertEquals(0, world.sent.size)
-            world.disconnect()
-            world.retry(id)
-            world.offline(60)
-            world.runClean(THREADS)
-            assertEquals(listOf(id), world.server.runs.map { it.commandId })
-        }
-    }
-
-    @Test
-    fun `an older message holds nothing up and can be discarded`() {
-        val world = world()
-        val old = world.send("old")
-        world.advance(DAY + 1)
-        assertEquals(Status.NotSent, world.status(old), "the user must see it without a connection")
-        val next = world.send("next")
-        world.runClean(THREADS)
-        assertEquals(listOf(next), world.server.runs.map { it.commandId })
-        assertTrue(world.discard(old))
-        assertNull(world.status(old))
     }
 
     @Test

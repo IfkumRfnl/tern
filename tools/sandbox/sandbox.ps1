@@ -9,14 +9,26 @@
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\scripts\env.ps1"
 $Cmd = $args[0]; $Rest = @($args | Select-Object -Skip 1)
-# The nightly of the T3 commit the oracle runs (tools\oracle\T3_REF, 2fe9f932: 0.1.14-nightly.20261205.5766); TERN_SANDBOX_VERSION
-# takes another (0.1.14-nightly.20261201.5564 is of a721f863, 0.1.14-nightly.20261129.5452 of 58a4e59).
+# Always T3's newest nightly (the user, 2027-01-02: only the newest T3 counts): `start` and `install` ask GitHub which that is
+# and get it if it is not here; without GitHub the newest that is here. TERN_SANDBOX_VERSION takes another for one look.
 # A second machine beside the first, for what goes on between two: TERN_SANDBOX=b. The demo scenes (demo.ps1) are
 # TERN_SANDBOX=demo: their server listens on 4785 behind the scene proxy on 4783.
 $Slot = if ($env:TERN_SANDBOX) { $env:TERN_SANDBOX } else { '' }; $Port = switch ($Slot) { '' { 4783 } 'demo' { 4785 } default { 4784 } }
-$Version = if ($env:TERN_SANDBOX_VERSION) { $env:TERN_SANDBOX_VERSION } else { '0.1.14-nightly.20261205.5766' }
-$Sb = Join-Path $TernRoot 'sandbox'; $T3Home = "$Sb\t3home$Slot"; $UserHome = "$Sb\userhome$Slot"; $Dist = "$Sb\dist\$Version"; $PidFile = "$Sb\server$Slot.pid"
-$Exe = "$Dist\t3.exe"
+$Sb = Join-Path $TernRoot 'sandbox'; $T3Home = "$Sb\t3home$Slot"; $UserHome = "$Sb\userhome$Slot"; $PidFile = "$Sb\server$Slot.pid"
+# Any version: one that runs may be older than the newest.
+function Get-Server { if (Test-Path $PidFile) { $p = Get-Process -Id (Get-Content $PidFile) -ErrorAction SilentlyContinue; if ($p -and $p.Path -like "$Sb\dist\*\t3.exe") { $p } } }
+function Get-Newest {
+  if ($env:TERN_SANDBOX_VERSION) { return $env:TERN_SANDBOX_VERSION }
+  if ($Cmd -in 'start', 'install') {
+    try { return & "$PSScriptRoot\..\newest-t3.ps1" -Look } catch { Write-Warning "GitHub did not say which T3 is the newest: $($_.Exception.Message)" }
+  }
+  Get-ChildItem "$Sb\dist" -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path "$_\t3.exe" } |
+    Sort-Object { [int64](($_.Name -replace '^.*nightly\.(\d+)\.(\d+)$', '$1') + ($_.Name -replace '^.*nightly\.(\d+)\.(\d+)$', '$2').PadLeft(8, '0')) } | Select-Object -Last 1 -ExpandProperty Name
+}
+$Running = Get-Server
+$Version = if ($Running) { Split-Path (Split-Path $Running.Path) -Leaf } else { Get-Newest }
+if (-not $Version -and $Cmd -notin 'status', 'stop', 'proxy', 'reset') { throw 'no T3 is here, or GitHub did not answer: sandbox.ps1 install' }
+$Dist = "$Sb\dist\$Version"; $Exe = "$Dist\t3.exe"
 $Builtin = 'codex', 'claudeAgent', 'cursor', 'opencode', 'grok', 'antigravity', 'fx', 'kiro', 'muse', 'pi'
 function New-SandboxProcess([string[]]$ArgList, [bool]$Redirect, [string]$File = $Exe) {
   $si = [Diagnostics.ProcessStartInfo]::new($File); foreach ($a in $ArgList) { $si.ArgumentList.Add($a) }
@@ -38,7 +50,6 @@ function Invoke-Captured($si) {
   $p = [Diagnostics.Process]::Start($si); $e = $p.StandardError.ReadToEndAsync(); $o = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
   [pscustomobject]@{ Out = $o; Err = $e.Result; Code = $p.ExitCode }
 }
-function Get-Server { if (Test-Path $PidFile) { $p = Get-Process -Id (Get-Content $PidFile) -ErrorAction SilentlyContinue; if ($p -and $p.Path -eq $Exe) { $p } } }
 function Get-Tree([int]$Root) { $Root; Get-CimInstance Win32_Process -Filter "ParentProcessId=$Root" | ForEach-Object { Get-Tree $_.ProcessId } }
 function Initialize-Dirs {
   foreach ($d in $T3Home, "$T3Home\userdata", $UserHome, "$UserHome\AppData\Roaming", "$UserHome\AppData\Local", "$Sb\tmp", "$Sb\projects$Slot", "$Sb\logs") { New-Item -ItemType Directory -Force $d | Out-Null }
@@ -66,8 +77,7 @@ function New-PairingToken {
   if ($r.Code -ne 0) { throw "pairing create failed: $($r.Err)" }
   ($r.Out.Substring($r.Out.IndexOf('{')) | ConvertFrom-Json).credential
 }
-switch ($Cmd) {
-  'install' {
+function Install-T3 {
     Initialize-Dirs; $zip = "$Sb\t3.zip"; $ProgressPreference = 'SilentlyContinue'
     $base = "https://github.com/pingdotgg/t3code/releases/download/v$Version"; $name = "t3-$Version-win32-x64.zip"
     $sum = ([Text.Encoding]::UTF8.GetString((Invoke-WebRequest "$base/SHA256SUMS").RawContentStream.ToArray()) -split "`n" | Where-Object { $_ -match [regex]::Escape($name) + '\s*$' }) -split '\s+' | Select-Object -First 1
@@ -77,9 +87,12 @@ switch ($Cmd) {
     New-Item -ItemType Directory -Force $Dist | Out-Null
     & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $Dist --strip-components=1; Remove-Item $zip
     "installed $Version, sha256 ok"
-  }
+}
+switch ($Cmd) {
+  'install' { Install-T3 }
   'start' {
-    if (Get-Server) { 'already running'; break }
+    if (Get-Server) { "already running: $Version"; break }
+    if (-not (Test-Path $Exe)) { Install-T3 }
     Initialize-Dirs
     if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) { throw "port $Port in use" }
     Write-Settings

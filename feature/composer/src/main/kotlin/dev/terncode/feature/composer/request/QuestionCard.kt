@@ -237,7 +237,7 @@ private fun Ends(theme: Theme, control: RequestControl, r: QuestionsRequest, for
 }
 
 /** Also of the approval card. */
-internal const val GONE = "The agent that asked is gone. Stop or restart the run to go on."
+internal const val GONE = "The provider process for this request is no longer available. Interrupt or restart the run to continue."
 
 /** The status and top bars, the card's buttons, and the composer under it. */
 private val AROUND = 320.dp

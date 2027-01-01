@@ -2,7 +2,6 @@ package dev.terncode.testing.session
 
 import dev.terncode.testing.outbox.AnswerRequest
 import dev.terncode.testing.outbox.OutgoingCommand
-import dev.terncode.testing.outbox.Refusal
 import dev.terncode.testing.outbox.Reply
 import dev.terncode.testing.outbox.SendMessage
 import dev.terncode.testing.outbox.Status
@@ -102,7 +101,7 @@ abstract class EnvironmentSuite(private val factory: EnvironmentFactory) {
         assertEquals(listOf(id), world.overdue.map { it.first }.distinct())
         world.overdue.clear()
         world.reconnect()
-        assertEquals(2, world.sent.size, "looked up, absent, sent again")
+        assertEquals(2, world.sent.size, "sent again at once")
         val sentAt = world.clock.nowMillis()
         world.pass(8)
         assertTrue(world.overdue.isEmpty(), "${world.overdue} after the repeat at $sentAt")
@@ -110,65 +109,7 @@ abstract class EnvironmentSuite(private val factory: EnvironmentFactory) {
         assertEquals(listOf(id), world.overdue.map { it.first }.distinct())
     }
 
-    @Test
-    fun `the clock survives a store that fails on the way`() {
-        for (failing in listOf("submit", "disconnect", "retry", "discard")) {
-            val world = world()
-            world.connect()
-            val id = requireNotNull(world.send("hello"))
-            if (failing == "submit") world.failing { world.send("another") }
-            if (failing == "disconnect") world.failing { world.disconnect() } else world.disconnect()
-            if (failing == "retry") world.failing { runCatching { world.environment.retry(id) } }
-            if (failing == "discard") world.failing { runCatching { world.environment.discard(id) } }
-            world.pass(130)
-            assertEquals(Status.Unknown, world.status(id), failing)
-            world.connect()
-            world.pass(35)
-            assertEquals(Status.NotDelivered, world.status(id), failing)
-            assertEquals(1, world.sent.size, failing)
-        }
-    }
-
-    private fun SessionWorld.failing(what: () -> Unit) {
-        storeFails = { true }
-        what()
-        storeFails = { false }
-    }
-
-    @Test
-    fun `a retry without a connection is given up by itself and looked up at the next connection`() {
-        val world = world()
-        world.connect()
-        val id = requireNotNull(world.send("hello"))
-        world.disconnect()
-        world.pass(130)
-        world.connect()
-        world.pass(35)
-        world.disconnect()
-        world.environment.retry(id)
-        world.pass(130)
-        world.connect()
-        world.pass(5)
-        assertEquals(Status.NotDelivered, world.status(id))
-        assertEquals(1, world.sent.size)
-        assertTrue(world.openStreams.isEmpty())
-    }
-
     // It looks by itself and closes what it opened (008.9)
-
-    @Test
-    fun `an uncertain message opens its thread and closes it when it is there`() {
-        val world = world()
-        world.connect()
-        val id = requireNotNull(world.send("hello"))
-        world.disconnect()
-        world.threads.getValue(T).apply { happens { message(it, world.sent.single().messageId!!, "user") }; position++ }
-        world.connect()
-        world.pass(5)
-        assertTrue(world.status(id).let { it == null || it == Status.Confirmed }, "${world.status(id)}")
-        assertEquals(1, world.sent.size)
-        assertTrue(world.openStreams.isEmpty(), "it left the thread open")
-    }
 
     @Test
     fun `an uncertain message opens its thread and closes it when it was sent again and arrived`() {
@@ -182,28 +123,6 @@ abstract class EnvironmentSuite(private val factory: EnvironmentFactory) {
         world.environment.reply(id, Reply.Accepted(101))
         world.pass(5)
         assertTrue(world.openStreams.isEmpty(), "it left the thread open")
-    }
-
-    @Test
-    fun `it closes the thread after a refusal, after not delivered, and after Discard`() {
-        for (end in listOf("refused", "given up", "discarded")) {
-            val world = world()
-            world.connect()
-            val id = requireNotNull(world.send("hello"))
-            world.disconnect()
-            if (end == "refused") {
-                world.connect()
-                // It was sent twice by now: only this ends it since 011.2.
-                world.environment.reply(id, Reply.Refused("no", Refusal.PreviouslyRejected))
-            } else {
-                world.pass(130)
-                world.connect()
-            }
-            world.pass(35)
-            if (end == "discarded") assertTrue(world.environment.discard(id))
-            world.pass(5)
-            assertTrue(world.openStreams.isEmpty(), "$end: it left the thread open")
-        }
     }
 
     @Test
@@ -232,26 +151,6 @@ abstract class EnvironmentSuite(private val factory: EnvironmentFactory) {
             world.pass(120)
             assertEquals(streams, world.streams.size, "it still asks")
         }
-    }
-
-    @Test
-    fun `a thread that the user opened stays open, and one the user closes stays until the outbox has looked`() {
-        val world = world()
-        val open = world.open(T)
-        world.connect()
-        val id = requireNotNull(world.send("hello"))
-        world.arrives(world.sent.single())
-        world.environment.reply(id, Reply.Accepted(101))
-        world.pass(5)
-        assertEquals(1, world.openStreams.size, "the user looks at it")
-        val lost = requireNotNull(world.send("lost"))
-        world.disconnect()
-        open.close()
-        world.pass(130)
-        world.connect()
-        world.pass(35)
-        assertEquals(Status.NotDelivered, world.status(lost))
-        assertTrue(world.openStreams.isEmpty())
     }
 
     @Test

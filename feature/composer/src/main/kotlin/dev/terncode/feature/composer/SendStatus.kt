@@ -34,7 +34,7 @@ fun SendStatus(theme: Theme, message: OutgoingMessage, onRetry: () -> Unit, onEd
     val buttons = line.retry != null || line.edit
     val ink = when {
         line.bad -> theme.status.dangerText
-        message.state == SendState.Retrying || message.state == SendState.Unknown || message.state == SendState.Unproven -> theme.status.warning
+        message.state == SendState.Retrying || message.state == SendState.Unknown -> theme.status.warning
         else -> theme.text.tertiary
     }
     Row(
@@ -57,8 +57,8 @@ fun SendStatus(theme: Theme, message: OutgoingMessage, onRetry: () -> Unit, onEd
 
 private fun SendState.icon(): IconShape? = when (this) {
     SendState.Sent -> Icons.Check
-    SendState.Retrying, SendState.Unknown, SendState.Unproven -> Icons.Refresh
-    SendState.NotDelivered, SendState.NotSent, SendState.Refused, SendState.Unfindable, SendState.Unreadable -> Icons.Warning
+    SendState.Retrying, SendState.Unknown -> Icons.Refresh
+    SendState.NotDelivered, SendState.NotSent, SendState.Refused, SendState.Unreadable -> Icons.Warning
     SendState.Sending, SendState.Waiting, SendState.Done -> null
 }
 

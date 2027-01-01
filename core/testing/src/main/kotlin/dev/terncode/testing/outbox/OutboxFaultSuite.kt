@@ -91,7 +91,7 @@ abstract class OutboxFaultSuite(private val factory: OutboxFactory, private val 
             10, 11 -> world.answer()
             12 -> world.advance(random.nextLong(1, if (random.nextBoolean()) 2_000 else 90_000))
             13, 14 -> world.fates += Fate.entries.random(random)
-            15 -> world.outbox.commands().randomOrNull(random)?.let { if (random.nextInt(3) == 0) world.retry(it) else if (random.nextBoolean()) world.sendAgain(it) }
+            15 -> world.outbox.commands().randomOrNull(random)?.let { if (random.nextInt(3) == 0) world.retry(it) }
             16 -> world.outbox.commands().randomOrNull(random)?.let { if (random.nextBoolean()) takeBack(world, it, step) }
             17 -> random.nextInt(world.disk.calls, world.disk.calls + 10).let { at -> world.disk.fails = { it in at until at + 3 } }
             18 -> world.page(thread)
@@ -192,14 +192,6 @@ abstract class OutboxFaultSuite(private val factory: OutboxFactory, private val 
                 disconnect()
                 all()
                 if (id != null && discard(id)) submit(SendMessage(B, "instead", replaces = id))
-                all()
-            },
-            "unproven, sent again" to {
-                val id = lost(A)
-                flood(100)
-                repeat(3) { advance(50_000) }
-                all()
-                if (id != null) sendAgain(id)
                 all()
             },
             "a new thread" to {

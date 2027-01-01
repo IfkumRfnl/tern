@@ -156,6 +156,39 @@ class Message : Entity {
     var idleCompaction: String? = null; internal set
     var workflowScript: Boolean = false; internal set
     var followsThreadSelection: Boolean = false; internal set
+
+    companion object {
+        /** The message that [item] stands for, or null where it is none or its text was left out (T3's `messageFromHistoryTurnItem`). */
+        fun of(item: TurnItem): Message? = when (item) {
+            is UserMessageItem -> if (item.textOmitted) null else from(item, item.messageId, Role.User, item.text, item.attachments).apply {
+                createdBy = item.createdBy
+                creationSource = item.creationSource
+                context = item.context
+                scheduledTaskId = item.scheduledTaskId
+                senderThreadId = item.senderThreadId
+                linkedSender = item.linkedSender
+                idleCompaction = item.idleCompaction
+                workflowScript = item.workflowScript
+            }
+            is AssistantMessageItem -> if (item.textOmitted) null else from(item, item.messageId, Role.Assistant, item.text, item.attachments).apply {
+                streaming = item.streaming
+                createdBy = "agent"
+                creationSource = "provider"
+            }
+            else -> null
+        }
+
+        private fun from(item: TurnItem, messageId: Id, role: Role, text: String, attachments: List<Attachment>) = Message().apply {
+            id = messageId
+            threadId = item.threadId
+            runId = item.runId
+            this.role = role
+            this.text = text
+            this.attachments = attachments
+            createdAt = item.startedAt ?: item.updatedAt
+            updatedAt = item.updatedAt
+        }
+    }
 }
 
 @Serializable

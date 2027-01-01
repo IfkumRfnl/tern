@@ -52,6 +52,7 @@ import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.Type
 import dev.terncode.feature.settings.ScopeChip
 import dev.terncode.feature.settings.ServerSettings
+import dev.terncode.feature.settings.isDenied
 import dev.terncode.feature.settings.isManaged
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -63,7 +64,7 @@ import kotlinx.serialization.json.putJsonObject
 
 /** Each machine's MCP servers with the sign-ins T3 holds for them, and those its agents load from their own configs. */
 @Composable
-fun ToolsPage(theme: Theme, model: ServerSettings, overlays: Overlays, onLink: (String) -> Unit, onLabs: () -> Unit, onThread: (machine: String, thread: String) -> Unit, onBack: () -> Unit) {
+fun ToolsPage(theme: Theme, model: ServerSettings, overlays: Overlays, onLink: (String) -> Unit, onThread: (machine: String, thread: String) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(model) { model.shown() }
     DisposableEffect(model) { onDispose { model.rest() } }
     Page(theme, "Tools", onBack, busy = model.busy) {
@@ -74,7 +75,7 @@ fun ToolsPage(theme: Theme, model: ServerSettings, overlays: Overlays, onLink: (
             val p = model.project
             val tools = remember(m, p?.id) { Tools(m, p?.id, overlays, onLink) }
             tools.config = config
-            MachineTools(theme, tools, if (here.size > 1) m.name else "", p?.name, onLabs) { onThread(m.environmentId, it) }
+            MachineTools(theme, tools, if (here.size > 1) m.name else "", p?.name) { onThread(m.environmentId, it) }
         }
     }
 }
@@ -126,7 +127,7 @@ internal class Tools(val m: MachineCalls, val projectId: String?, val overlays: 
 private class Act(val label: String, val icon: IconShape, val first: Boolean = false, val danger: Boolean = false, val run: () -> Unit)
 
 @Composable
-private fun MachineTools(theme: Theme, tools: Tools, of: String, project: String?, onLabs: () -> Unit, onThread: (String) -> Unit) = Column {
+private fun MachineTools(theme: Theme, tools: Tools, of: String, project: String?, onThread: (String) -> Unit) = Column {
     val m = tools.m
     val grants by m.grants.collectAsState()
     val manages = grants.may("mcpGateway.signIn.start")
@@ -144,10 +145,10 @@ private fun MachineTools(theme: Theme, tools: Tools, of: String, project: String
     }
     if (tools.projectId != null) {
         val own = remember(settings, tools.projectId) { projectServers(settings, tools.projectId) }
-        if (own.isNotEmpty()) Servers(theme, tools, titled("$project's servers"), own, tools.projectId, manages, manages && writes, "Only agents working in this project get these.", null, onLabs)
+        if (own.isNotEmpty()) Servers(theme, tools, titled("$project's servers"), own, tools.projectId, manages, manages && writes, "Only agents working in this project get these.", null)
     }
     val why = if (manages && !writes) "This connection may not change settings there." else if (manages && project != null) "These servers are for the whole machine. Choose it above to change them." else ""
-    Servers(theme, tools, titled("MCP servers"), settings["mcpServers"].fields, null, manages, edits, why, if (edits && !isManaged(tools.config, "mcpServers")) ({ tools.form(McpMode.Add) }) else null, onLabs)
+    Servers(theme, tools, titled("MCP servers"), settings["mcpServers"].fields, null, manages, edits, why, if (edits && !isManaged(tools.config, "mcpServers")) ({ tools.form(McpMode.Add) }) else null)
     if (manages) Found(theme, tools, titled("Found in your agents"), writes && project == null, edits)
 }
 
@@ -167,13 +168,13 @@ private fun Failure(theme: Theme, tools: Tools, f: McpFailure, divided: Boolean,
 
 /** [add] null: servers cannot be added here. */
 @Composable
-private fun Servers(theme: Theme, tools: Tools, title: String, configs: Map<String, JsonElement>, projectId: String?, manages: Boolean, edits: Boolean, about: String, add: (() -> Unit)?, onLabs: () -> Unit) {
+private fun Servers(theme: Theme, tools: Tools, title: String, configs: Map<String, JsonElement>, projectId: String?, manages: Boolean, edits: Boolean, about: String, add: (() -> Unit)?) {
     var found by remember(tools, projectId) { mutableStateOf<List<McpServer>?>(null) }
     var enabled by remember(tools, projectId) { mutableStateOf(true) }
     var isOfOthers by remember(tools, projectId) { mutableStateOf(false) }
     var asking by remember(tools, projectId) { mutableStateOf(true) }
     var trouble by remember(tools, projectId) { mutableStateOf("") }
-    LaunchedEffect(tools, projectId, configs, tools.settings.flag("mcpGatewayEnabled"), tools.round) {
+    LaunchedEffect(tools, projectId, configs, isDenied(tools.config, "mcpGateway"), tools.round) {
         asking = true
         val answer = tools.m.ask("mcpGateway.servers", buildJsonObject { projectId?.let { put("projectId", it) } }, 60_000)
         trouble = answer.trouble(tools.m.name).orEmpty()
@@ -214,10 +215,7 @@ private fun Servers(theme: Theme, tools: Tools, title: String, configs: Map<Stri
     val off = if (all == null) "" else gatewayOffWords(enabled, all)
     val words = listOf(about, off).filter { it.isNotEmpty() }.joinToString("\n")
     if (words.isNotEmpty()) PageWords(theme, words)
-    if (add != null || off.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-        if (add != null) Button(theme, "Add server", icon = Icons.Plus, small = true, onClick = add)
-        if (off.isNotEmpty()) Button(theme, "Open Labs", icon = Icons.Bolt, small = true, onClick = onLabs)
-    }
+    if (add != null) Button(theme, "Add server", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), icon = Icons.Plus, small = true, onClick = add)
 }
 
 @Composable
@@ -236,7 +234,7 @@ private fun Server(theme: Theme, tools: Tools, s: McpServer, config: JsonElement
     }
     val open = if (may && projectId == null && !tools.busy) ({ tools.form(McpMode.Edit(s.name, config)) }) else null
     ToolRow(theme, tools, s.name, s.summary, listOf(noteOf(s, config, projectId != null), if (locked) tools.managedBy else "").filter { it.isNotEmpty() }.joinToString("\n"), divided, acts, s.unavailable == "turned-off", onClick = open)
-    if (projectId == null && manages) Startup(theme, tools, s.name, startsAlways(tools.settings, s.name, config["transport"], null), edits && !locked)
+    if (projectId == null && manages) Startup(theme, tools, s.name, startsAlways(tools.config, s.name, config["transport"], null), edits && !locked)
 }
 
 /** A command server that Claude starts with every session, instead of at its first use. */
@@ -297,7 +295,7 @@ private fun Found(theme: Theme, tools: Tools, title: String, switches: Boolean, 
                 val acts = if (isOff) turnOn(s.name) else if (!adds || isAdded || s.transport == null || isManaged(tools.config, "mcpServers")) emptyList()
                 else listOf(Act("Add", Icons.Plus, first = true) { tools.form(McpMode.Import(suggestName(s.name, configs.keys), s)) })
                 ToolRow(theme, tools, s.name, if (s.transport != null) summaryOf(s.transport) else if (s.isSse) "SSE transport" else "", s.from, i > 0, acts, isAdded || isOff || s.transport == null, state = state)
-                if (!isAdded) Startup(theme, tools, s.name, startsAlways(settings, s.name, s.transport, s.sources), adds && !isOff)
+                if (!isAdded) Startup(theme, tools, s.name, startsAlways(tools.config, s.name, s.transport, s.sources), adds && !isOff)
             }
             unlisted.forEachIndexed { i, name -> ToolRow(theme, tools, name, "", "", i > 0 || shown.isNotEmpty(), turnOn(name), true) }
         }

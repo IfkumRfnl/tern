@@ -259,8 +259,6 @@ class RobustTest {
         override fun hasMessage(messageId: String) = messageId in messages
 
         override fun isPending(requestId: String) = requestId in pending
-
-        override fun showsAllSince(serverMillis: Long?) = true
     }
 
     private fun Outbox.send(effect: Effect = Effect.Message) = submit(NewCommand("t", effect) { c, _ -> "text of $c" })
@@ -302,24 +300,6 @@ class RobustTest {
         rows.rows[id] = row
         outbox().connected()
         assertEquals(listOf(id), sent.map { it.commandId })
-    }
-
-    @Test
-    fun `a message that was tapped keeps its new place after a restart`() {
-        val first = outbox()
-        val old = first.send()
-        clock.now += 90_000_000
-        val young = first.send()
-        first.tick()
-        first.retry(old)
-        assertEquals(listOf(young, old), first.commands())
-        val next = outbox()
-        assertEquals(listOf(young, old), next.commands())
-        assertEquals(listOf(young, old), next.list("t").map { it.command.commandId })
-        val newest = next.send()
-        next.connected()
-        for (id in listOf(young, old, newest)) next.reply(id, OutboxReply.Accepted(1))
-        assertEquals(listOf(young, old, newest), sent.map { it.commandId })
     }
 
     @Test

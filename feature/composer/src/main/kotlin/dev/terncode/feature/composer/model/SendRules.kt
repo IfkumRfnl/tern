@@ -31,7 +31,7 @@ fun sendChoices(activity: RunActivity): List<SendChoice> = when {
 /** The line under a message. [edit], [retry] and [discard] say which buttons it has; [discard] is what the user has to agree to. */
 data class SendLine(val text: String, val bad: Boolean = false, val retry: String? = null, val edit: Boolean = false, val discard: String? = null)
 
-/** What the user is told before a message is dropped that nobody can look up (decision 008). */
+/** What the user is told before a message is dropped that the machine has not answered yet. */
 const val MAY_HAVE_ARRIVED = "This message may have been delivered. Drop it?"
 
 /** The same for one that has never left the phone. */
@@ -41,14 +41,12 @@ fun sendLine(state: SendState, note: String = "", canEdit: Boolean = true): Send
     SendState.Sending -> SendLine(note.ifBlank { "Sending" })
     SendState.Waiting -> SendLine("Waiting for ${note.ifBlank { "the machine" }}", edit = canEdit, discard = HAS_NOT_LEFT)
     SendState.Sent -> SendLine("Sent")
-    SendState.Retrying -> SendLine("Not confirmed, retrying")
-    // It may have arrived: a second one under another id must not be possible (decision 008, 1).
-    SendState.Unknown -> SendLine("Not confirmed", retry = "Retry")
+    // As in T3 it can be taken back while it is not just being sent, also if it may have arrived.
+    SendState.Retrying -> SendLine("Not confirmed, retrying", edit = canEdit, discard = MAY_HAVE_ARRIVED)
+    SendState.Unknown -> SendLine("Waiting for ${note.ifBlank { "the machine" }}", edit = canEdit, discard = MAY_HAVE_ARRIVED)
     SendState.NotDelivered -> SendLine("Not delivered", bad = true, retry = "Retry", edit = canEdit)
     SendState.NotSent -> SendLine("Not sent", bad = true, retry = "Send now", edit = true)
     SendState.Refused -> SendLine(if (note.isBlank()) "Refused" else "Refused: $note", bad = true, edit = canEdit)
-    SendState.Unproven -> SendLine("Not confirmed", retry = "Send again")
-    SendState.Unfindable -> SendLine("May have been delivered", discard = MAY_HAVE_ARRIVED)
     SendState.Unreadable -> SendLine("Cannot be read. May have been delivered", bad = true, discard = MAY_HAVE_ARRIVED)
     SendState.Done -> null
 }

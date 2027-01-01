@@ -9,8 +9,8 @@ helper, a goal, a long history, pictures, pull request links, a multi-select que
 pwsh tools\sandbox\demo.ps1
 ```
 
-About a minute the first time (and after a restart of the PC). It downloads the T3 nightly of main 2fe9f932
-(`0.1.14-nightly.20261205.5766`, checksum checked) if missing, starts it as the isolated **demo** server on 127.0.0.1:4785
+About a minute the first time (and after a restart of the PC). It downloads T3's newest nightly
+(checksum checked) if missing, starts it as the isolated **demo** server on 127.0.0.1:4785
 (own home `sandbox\t3homedemo`, loopback only, no T3 Connect, the fake agent as its only provider), seeds the scenes, starts
 the **scene proxy** on 127.0.0.1:4783, and prints a pairing link. Run again, it only makes sure of the proxy.
 

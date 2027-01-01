@@ -1,10 +1,7 @@
-S {"threadId":"thread-d69b5775-e556-410b-b37e-e0bea49bc5d4","recording":"sessions/delete.jsonl","socket":0,"request":"1"}
+S {"threadId":"thread-b45fd5b8-5f40-49a7-b687-660d756d6b37","recording":"sessions/delete.jsonl","socket":0,"request":"1"}
 V
 V
-C {"cursor":9053,"view":{"sync":"live","thread":{"createdAt":"2026-11-29T23:51:29.983Z","creationSource":"mobile","id":"thread-d69b5775-e556-410b-b37e-e0bea49bc5d4","interactionMode":"default","lineage":{"rootThreadId":"thread-d69b5775-e556-410b-b37e-e0bea49bc5d4"},"modelSelection":{"instanceId":"ternFake","model":"tern-fast"},"projectId":"project-99b9495f-f820-40ba-bc99-c14f634856e1","providerInstanceId":"ternFake","runtimeMode":"approval-required","title":"Deleted","updatedAt":"2026-11-29T23:51:29.983Z"},"updatedAt":"2026-11-29T23:51:29.983Z"}}
-V
-V
-V
+C {"cursor":15908,"view":{"sync":"live","thread":{"createdAt":"2027-01-01T21:42:20.679Z","creationSource":"mobile","id":"thread-b45fd5b8-5f40-49a7-b687-660d756d6b37","interactionMode":"default","lineage":{"rootThreadId":"thread-b45fd5b8-5f40-49a7-b687-660d756d6b37"},"modelSelection":{"instanceId":"ternFake","model":"tern-fast"},"projectId":"project-f7a9fec7-7ec5-48f8-a9ce-0d8fa38ceb72","providerInstanceId":"ternFake","runtimeMode":"approval-required","title":"Deleted","updatedAt":"2027-01-01T21:42:20.679Z"},"updatedAt":"2027-01-01T21:42:20.679Z"}}
 V
 V
 V
@@ -33,4 +30,9 @@ V
 V
 V
 V
-C {"cursor":9084,"view":{"-":["thread","updatedAt"],"sync":"deleted"}}
+V
+V
+V
+V
+V
+C {"cursor":15941,"view":{"-":["thread","updatedAt"],"sync":"deleted"}}

@@ -42,6 +42,7 @@ class dev.terncode.sync.EnvironmentSession
     void routesChanged()
     void start()
     void stop()
+    void wanted()
 interface dev.terncode.sync.EnvironmentSession$Listener
     void changed(dev.terncode.sync.SessionStatus)
     void commandChanged(java.lang.String, java.lang.String)
@@ -68,7 +69,6 @@ class dev.terncode.sync.EnvironmentSync
     void opened(dev.terncode.sync.shell.ShellIdentity)
     void resubscribe()
     void retry(java.lang.String)
-    void sendAgain(java.lang.String)
     void start()
 interface dev.terncode.sync.HistoryLoad
 class dev.terncode.sync.HistoryLoad$Failed
@@ -260,11 +260,8 @@ class dev.terncode.sync.SyncClock$DefaultImpls
     static long elapsedMillis(dev.terncode.sync.SyncClock)
 interface dev.terncode.sync.SyncHttp
     dev.terncode.sync.Cancellable shell(dev.terncode.sync.ShellRequest, kotlin.jvm.functions.Function1)
-    java.lang.Long serverMillis()
     void history(dev.terncode.sync.HistoryRequest, kotlin.jvm.functions.Function1)
     void thread(java.lang.String, kotlin.jvm.functions.Function1)
-class dev.terncode.sync.SyncHttp$DefaultImpls
-    static java.lang.Long serverMillis(dev.terncode.sync.SyncHttp)
 class dev.terncode.sync.SyncPorts
     dev.terncode.sync.SyncClock getClock()
     dev.terncode.sync.SyncHttp getHttp()
@@ -385,7 +382,6 @@ class dev.terncode.sync.outbox.Outbox
     boolean isConfirmed(java.lang.String)
     boolean isWaiting(java.lang.String)
     boolean needsThread(java.lang.String)
-    boolean wantsHistory(java.lang.String)
     dev.terncode.sync.outbox.OutboxCommand command(java.lang.String)
     dev.terncode.sync.outbox.OutboxStatus status(java.lang.String)
     java.lang.Long wakeAt()
@@ -398,12 +394,10 @@ class dev.terncode.sync.outbox.Outbox
     void connected()
     void disconnected()
     void gone(java.lang.String)
-    void historyCame(java.lang.String, boolean)
     void lookUpFailed(java.lang.String, long)
     void observed(java.lang.String, dev.terncode.sync.outbox.ThreadFacts)
     void reply(java.lang.String, dev.terncode.sync.outbox.OutboxReply)
     void retry(java.lang.String)
-    void sendAgain(java.lang.String)
     void synchronized(java.lang.String, dev.terncode.sync.outbox.ThreadFacts)
     void tick()
     void unsynchronized(java.lang.String)
@@ -456,11 +450,10 @@ class dev.terncode.sync.outbox.OutboxPorts
     dev.terncode.sync.outbox.OutboxTransport getTransport()
     kotlin.jvm.functions.Function0 getElapsedMillis()
     kotlin.jvm.functions.Function0 getNowMillis()
-    kotlin.jvm.functions.Function0 getServerMillis()
     kotlin.jvm.functions.Function1 getNextId()
     kotlin.jvm.functions.Function1 getReady()
     kotlin.jvm.functions.Function2 getProblem()
-    new(dev.terncode.sync.outbox.OutboxTransport, dev.terncode.sync.outbox.OutboxStore, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, dev.terncode.sync.outbox.OutboxListener, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1)
+    new(dev.terncode.sync.outbox.OutboxTransport, dev.terncode.sync.outbox.OutboxStore, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, dev.terncode.sync.outbox.OutboxListener, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1)
 interface dev.terncode.sync.outbox.OutboxReply
 class dev.terncode.sync.outbox.OutboxReply$Accepted
     boolean equals(java.lang.Object)
@@ -504,12 +497,10 @@ class dev.terncode.sync.outbox.OutboxStore$DefaultImpls
     static dev.terncode.sync.outbox.OutboxRow read(dev.terncode.sync.outbox.OutboxStore, java.lang.String)
     static java.util.List keys(dev.terncode.sync.outbox.OutboxStore)
 interface dev.terncode.sync.outbox.OutboxTransport
-    java.lang.String keptRollback(java.lang.String)
     void replyOverdue(java.lang.String)
     void send(dev.terncode.sync.outbox.OutboxCommand)
     void wantsThread(java.lang.String)
 class dev.terncode.sync.outbox.OutboxTransport$DefaultImpls
-    static java.lang.String keptRollback(dev.terncode.sync.outbox.OutboxTransport, java.lang.String)
     static void replyOverdue(dev.terncode.sync.outbox.OutboxTransport, java.lang.String)
     static void wantsThread(dev.terncode.sync.outbox.OutboxTransport, java.lang.String)
 class dev.terncode.sync.outbox.RefusalKind
@@ -519,11 +510,7 @@ class dev.terncode.sync.outbox.RefusalKind
 interface dev.terncode.sync.outbox.ThreadFacts
     boolean hasMessage(java.lang.String)
     boolean isPending(java.lang.String)
-    boolean showsAllSince(java.lang.Long)
-    java.lang.String getRollback()
     long getSequence()
-class dev.terncode.sync.outbox.ThreadFacts$DefaultImpls
-    static java.lang.String getRollback(dev.terncode.sync.outbox.ThreadFacts)
 class dev.terncode.sync.shell.CachedShell
     dev.terncode.sync.shell.ShellData getData()
     dev.terncode.sync.shell.ShellOrigin getOrigin()

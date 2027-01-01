@@ -46,7 +46,7 @@ object PendingRequests {
 
     /**
      * A change of files is shown by the words it comes with: which files it is about is nowhere said for certain, and a
-     * card that names the wrong ones would be worse than one that names none. One without words leads to the changes.
+     * card that names the wrong ones would be worse than one that names none. One without words offers a look at the changes.
      */
     private fun kindOf(wire: String, isHooks: Boolean, text: String): ApprovalKind = when {
         isHooks -> ApprovalKind.Other
@@ -57,7 +57,7 @@ object PendingRequests {
         else -> ApprovalKind.Other
     }
 
-    /** Everything that the push would run: it is what is allowed, so it has to be on the card. */
+    /** Everything that the push would run: it is what is allowed, so it is on the card. */
     private fun hookLines(item: ApprovalRequestItem, hooks: JsonElement): String {
         val files = hooks.list("files").map { "Hook file: ${it.words()}" }
         val commands = hooks.list("commands").map { "Configured hook ${it.text("name").orEmpty()}: ${it.text("command").orEmpty()}" }
@@ -71,7 +71,9 @@ object PendingRequests {
         // A decision this version does not know cannot be given.
         return given.mapNotNull { o ->
             val decision = Decision.entries.firstOrNull { it.wire == o.text("decision") } ?: return@mapNotNull null
-            ApprovalOption(decision, o.text("label") ?: decision.name, o.text("warning"))
+            // T3 names the one that writes a rule to the project itself.
+            val label = if (o.text("scope") == "project") "Always allow in this project" else o.text("label")
+            ApprovalOption(decision, label ?: decision.name, o.text("warning"))
         }
     }
 

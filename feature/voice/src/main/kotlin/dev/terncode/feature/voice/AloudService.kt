@@ -147,6 +147,9 @@ class AloudService : Service() {
         private var reads: ReadAloud? = null
         private var running: AloudService? = null
 
+        /** A reply is read, or is paused. */
+        val isRunning: Boolean get() = running != null
+
         /** The user has just asked for it, with the app in front. Without the service it is read all the same. */
         internal fun begin(context: Context, r: ReadAloud) {
             reads = r

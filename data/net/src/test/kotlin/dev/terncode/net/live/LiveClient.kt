@@ -122,7 +122,6 @@ class LiveClient(private val directory: File, private val port: Int = Sandbox.PO
             done(loaded)
         }
 
-        override fun serverMillis() = http.serverMillis()
     }
 
     /** How often each command was sent, as the rows say (the twelfth field of the outbox's state: in all its life). */

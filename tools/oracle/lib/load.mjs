@@ -37,14 +37,14 @@ export const load = (path) => import(pathToFileURL(join(stage, path)).href);
 const effect = (name) => load(`client-runtime/node_modules/effect/dist/${name}.js`);
 const state = (name) => load(`client-runtime/src/state/${name}.ts`);
 
-export const contracts = await load('contracts/src/index.ts');
+export const contracts = { ...await load('contracts/src/baseSchemas.ts'), ...await load('contracts/src/orchestrationProject.ts'), ...await load('contracts/src/orchestrationV2.ts') };
 export const [Schema, Effect, Option, Queue, Ref, Stream, SubscriptionRef, Scope, Exit, Arbitrary, DateTime] = await Promise.all(
   ['Schema', 'Effect', 'Option', 'Queue', 'Ref', 'Stream', 'SubscriptionRef', 'Scope', 'Exit', 'Arbitrary', 'DateTime'].map(effect));
 export const { HttpClient, HttpClientResponse } = await effect('http/index');
 export const reducer = await state('orchestrationV2Projection');
 export const historyMerge = await state('threadHistoryMerge');
-export const threads = await state('threads');
-export const shell = await state('shell');
+export const threads = await state('environmentThreads');
+export const shell = await state('environmentShells');
 export const ThreadHistoryController = await state('threadHistoryController');
 export const ThreadSnapshotLoader = await state('threadSnapshotHttp');
 export const ShellSnapshotLoader = await state('shellSnapshotHttp');

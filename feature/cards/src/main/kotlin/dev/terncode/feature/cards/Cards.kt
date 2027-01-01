@@ -36,8 +36,8 @@ sealed interface ThreadCard {
 
     /**
      * A thread below this one asks for approval, answerable here (T3's `ChildThreadApprovals`). [heading]: what it asks,
-     * "Run this command?"; [text] all of it. [allow]: the card shows all of it and the provider offers Allow; else the
-     * child's thread is where it is decided.
+     * "Run this command?"; [text] all of it. [choices]: every one that the provider offers, none where the agent that
+     * asked is gone. [warning]: the provider's own words.
      */
     data class ChildApproval(
         override val id: String,
@@ -47,8 +47,8 @@ sealed interface ThreadCard {
         val heading: String,
         val why: String,
         val text: String,
-        val allow: Boolean,
-        val deny: Boolean,
+        val choices: List<ApprovalChoice>,
+        val warning: String? = null,
     ) : ThreadCard
 
     /** A thread below this one waits for an answer. */
@@ -158,9 +158,12 @@ sealed interface CardAnswer {
     /** Not in a worktree: the setup is cancelled and the message goes to a new thread in the project's folder. */
     data object WorkLocally : CardAnswer
 
-    /** Of a child's approval: Allow, or Deny. */
-    data class Decide(val accept: Boolean) : CardAnswer
+    /** Of a child's approval: [decision] as T3 writes it. */
+    data class Decide(val decision: String) : CardAnswer
 }
+
+/** One button of an approval: [decision] as T3 writes it. */
+data class ApprovalChoice(val decision: String, val label: String)
 
 /** Main thread. */
 interface CardsSource {

@@ -71,27 +71,8 @@ class WordsTest {
         assertNull(given(composer))
         assertNull(rig.backend.words["m1"])
         assertEquals(1, rig.played.sent.size)
-        MessageOrders(rig.backend, rig.backend.sends(key)) { }.discard("m1", true)
+        MessageOrders(rig.backend, rig.backend.sends(key)) { }.discard("m1")
         rig.until("said") { rig.notices.any { it == "It has been delivered" } }
-    }
-
-    @Test
-    fun `what was dropped as not sent is dropped only if it was not sent`() {
-        val rig = ready()
-        val composer = rig.onMain { LiveComposer(rig.backend, key) }
-        rig.onMain { composer.dispatch(ComposerAction.Send(message("m1"))) }
-        rig.until("sent") { rig.played.sent.size == 1 }
-        rig.until("looked at") { "t" in rig.played.threads }
-        rig.played.lose(comesBack = true)
-        rig.until("again there") { rig.machine.isOnline && rig.played.subscribed.count { it == "t" } >= 2 && "t" in rig.played.threads }
-        // Nobody can be asked: the outbox would let it go.
-        rig.played.refuseThread("t")
-        rig.until("let go", 15_000) { rig.onSync { rig.machine.commands("t").single().canDiscard } }
-        MessageOrders(rig.backend, rig.backend.sends(key)) { }.discard("m1", isTold = false)
-        rig.until("said") { rig.notices.any { it == "It may have been delivered by now" } }
-        assertEquals(1, rig.onSync { rig.machine.commands("t") }.size)
-        MessageOrders(rig.backend, rig.backend.sends(key)) { }.discard("m1", isTold = true)
-        rig.until("dropped") { rig.onSync { rig.machine.commands("t") }.isEmpty() }
     }
 
     @Test

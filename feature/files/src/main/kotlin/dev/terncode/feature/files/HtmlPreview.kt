@@ -1,7 +1,7 @@
 // What an HTML file's preview may load, as T3 Code serves it: apps/mobile/src/features/files/WorkspaceFileWebPreview.tsx
 // (the file at its own address, so its styles, pictures and links resolve beside it) and
 // apps/server/src/assets/AssetAccess.ts (`resolveCanonicalWorkspaceFile`, `isPreviewDependencyPath`, `PREVIEW_ASSET_EXTENSIONS`:
-// only below the page's folder, no hidden part, only such kinds) at 678a906e (MIT, see NOTICE). Scripts stay off here.
+// only below the page's folder, no hidden part, only such kinds) at 7a93e6fa (MIT, see NOTICE).
 package dev.terncode.feature.files
 
 import java.net.URI
@@ -9,8 +9,8 @@ import java.net.URISyntaxException
 
 /**
  * The page stands at `https://`[HOST] plus its path in the workspace, an address that is nowhere on any network
- * (`.invalid`); every request it makes is answered by the app: a workspace file through the machine when [served] allows
- * it, else nothing.
+ * (`.invalid`); what it asks for there is answered by the app: a workspace file through the machine when [served] allows it.
+ * Anything else comes from the web, as in T3, and its scripts run without an origin of their own ([RULES]).
  */
 internal object HtmlPreview {
     const val HOST = "workspace.tern.invalid"
@@ -19,8 +19,8 @@ internal object HtmlPreview {
     fun baseOf(page: String): String = URI("https", HOST, "/$page", null).toASCIIString()
 
     /**
-     * The workspace file that a request of the page at [page] may load: below the page's folder, no hidden part, and a style,
-     * picture, font or page, never a script; null for anything else, any other address among them.
+     * The workspace file that a request of the page at [page] may load: below the page's folder, no hidden part, and of a kind
+     * that T3 serves; null for anything else, any other address among them.
      */
     fun served(page: String, url: String): String? {
         val path = workspacePath(url) ?: return null
@@ -32,7 +32,13 @@ internal object HtmlPreview {
         return path.takeIf { extensionOf(it) in KINDS }
     }
 
-    /** Where a tapped link leads. */
+    /** Whether [url] is at the page's own place, where only the app answers. */
+    fun isOwn(url: String): Boolean = parse(url)?.host == HOST
+
+    /** What another page of the preview is: it opens in place, as in T3. */
+    fun isPage(path: String): Boolean = extensionOf(path) in setOf("html", "htm")
+
+    /** Where a link leads. */
     sealed interface Link {
         /** A file of the workspace, relative to it, and what follows `#`. */
         data class File(val path: String, val fragment: String) : Link
@@ -64,10 +70,21 @@ internal object HtmlPreview {
         "ttf" -> "font/ttf"
         "woff" -> "font/woff"
         "woff2" -> "font/woff2"
+        "js", "mjs" -> "text/javascript"
+        "pdf" -> "application/pdf"
+        "m4v", "mp4" -> "video/mp4"
+        "ogv" -> "video/ogg"
+        "webm" -> "video/webm"
+        "aac" -> "audio/aac"
+        "flac" -> "audio/flac"
+        "m4a" -> "audio/mp4"
+        "mp3" -> "audio/mpeg"
+        "oga", "ogg", "opus" -> "audio/ogg"
+        "wav" -> "audio/wav"
         else -> "application/octet-stream"
     }
 
-    fun isText(path: String): Boolean = extensionOf(path) in setOf("css", "html", "htm", "svg")
+    fun isText(path: String): Boolean = extensionOf(path) in setOf("css", "html", "htm", "svg", "js", "mjs")
 
     /** The decoded path of an address of the page's own place; null for any other. */
     private fun workspacePath(url: String): String? {
@@ -86,6 +103,16 @@ internal object HtmlPreview {
 
     private fun extensionOf(path: String) = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
 
-    /** T3's `PREVIEW_ASSET_EXTENSIONS` without scripts, videos and sounds. */
-    private val KINDS = setOf("html", "htm", "css", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "otf", "ttf", "woff", "woff2")
+    /** T3's `PREVIEW_ASSET_EXTENSIONS`. */
+    private val KINDS = setOf(
+        "html", "htm", "pdf", "css", "js", "mjs", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "otf", "ttf", "woff", "woff2",
+        "m4v", "mp4", "ogv", "webm", "aac", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav",
+    )
+
+    /** What T3's server sends along with [path]: its pages have scripts, but no origin. */
+    fun rules(path: String): Map<String, String> = when (extensionOf(path)) {
+        "html", "htm" -> mapOf("Content-Security-Policy" to "sandbox allow-scripts allow-forms allow-popups allow-downloads", "Cache-Control" to "no-store")
+        "svg" -> mapOf("Content-Security-Policy" to "default-src 'none'; style-src 'unsafe-inline'; sandbox", "Access-Control-Allow-Origin" to "*")
+        else -> mapOf("Access-Control-Allow-Origin" to "*")
+    }
 }

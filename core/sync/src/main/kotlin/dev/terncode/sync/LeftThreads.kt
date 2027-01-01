@@ -23,8 +23,6 @@ internal class LeftThreads {
         it.resume
     }
 
-    fun peek(threadId: String): ThreadResume? = threads[threadId]?.resume
-
     fun put(threadId: String, resume: ThreadResume) {
         take(threadId)
         val left = Left(resume, resume.state.data?.let(::sizeOf) ?: 0)

@@ -162,7 +162,7 @@ internal class OutboxBook(private val ports: OutboxPorts) {
         heldUp.remove(entry.id)
         if (catchUp(entry.id, null)) return
         try {
-            ports.store.writeAll(listOf(OutboxRows.row(entry.with { status = OutboxStatus.Confirmed; isTapped = false })))
+            ports.store.writeAll(listOf(OutboxRows.row(entry.with { status = OutboxStatus.Confirmed })))
         } catch (e: Exception) {
             ports.problem("store a command", e)
         }

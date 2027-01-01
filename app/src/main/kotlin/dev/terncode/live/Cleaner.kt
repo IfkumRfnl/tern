@@ -18,7 +18,7 @@ internal class Cleaner(private val notice: (String) -> Unit, private val over: (
             words(item)?.let(notice)
             over(machine, threadId, item)
         }
-        // Not from inside the outbox. One that was refused can only be dropped after its thread was looked up: it is told then.
+        // Not from inside the outbox. An answer that was refused can only be dropped after its thread was looked up: it is told then.
         if (item.canDiscard) machine.post { machine.discard(commandId) }
     }
 

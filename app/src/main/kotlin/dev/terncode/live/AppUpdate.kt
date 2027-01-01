@@ -1,6 +1,5 @@
 package dev.terncode.live
 
-import android.app.ActivityManager
 import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -18,6 +17,7 @@ import android.util.Log
 import dev.terncode.BuildConfig
 import dev.terncode.feature.settings.Prefs
 import dev.terncode.feature.settings.PrefsSource
+import dev.terncode.feature.voice.AloudService
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -33,7 +33,8 @@ import kotlinx.coroutines.sync.Mutex
 /**
  * The app updates itself from its releases on GitHub. It looks a few times a day while it is open, gets the APK where the
  * network costs nothing, and says so. A tap installs it. Once Android lets the app do so without a question (from Android 12
- * on, after the first time), it is also installed while the app has been away for a while. Only in the release build.
+ * on, after the first time), it also looks, gets and installs by itself while nobody uses the app ([UpdateJob]), with
+ * notifications on or off. Only in the release build.
  */
 internal class AppUpdate(private val app: Context, private val prefs: PrefsSource) {
     enum class Step { None, Looking, Found, Loading, Ready, Installing }
@@ -45,24 +46,23 @@ internal class AppUpdate(private val app: Context, private val prefs: PrefsSourc
     private val flow = MutableStateFlow(State())
     val state: StateFlow<State> get() = flow
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val one = Mutex()
-    private val jobs get() = app.getSystemService(JobScheduler::class.java)
 
     /** The app is in front. */
     fun came() {
         shown = this
+        isInFront = true
         scope.launch {
-            jobs?.cancel(JOB)
+            app.getSystemService(JobScheduler::class.java)?.cancel(JOB)
             if (!prefs.prefs.value.updates) return@launch
             val away = System.currentTimeMillis() - files.asked
             look(byHand = false, ask = away !in 0..EVERY)
         }
     }
 
-    /** The app is out of sight: what is ready may go in, if nobody is back soon. Not while it stays connected to notify. */
+    /** The app is out of sight: what is new may go in, if nobody is back soon. */
     fun left(prefs: Prefs) {
-        if (!prefs.updates || prefs.notifies || flow.value.step != Step.Ready || !isSilent(app)) return
-        jobs?.schedule(JobInfo.Builder(JOB, ComponentName(app, UpdateJob::class.java)).setMinimumLatency(AWAY).build())
+        isInFront = false
+        if (prefs.updates) later(app, AWAY)
     }
 
     fun look() {
@@ -125,13 +125,45 @@ internal class AppUpdate(private val app: Context, private val prefs: PrefsSourc
         flow.value = State(files.known(), Step.Ready, why)
     }
 
-    private fun isMetered() = app.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+    private fun isMetered() = isMetered(app)
 
     companion object {
         private const val TAG = "tern"
         private const val JOB = 71
         private val EVERY = TimeUnit.HOURS.toMillis(6)
         private val AWAY = TimeUnit.MINUTES.toMillis(10)
+
+        /** The window and the job do not ask, load or install at once. */
+        private val one = Mutex()
+
+        /** Somebody looks at the app. */
+        @Volatile
+        private var isInFront = false
+
+        /** Android wakes the app for it then, if nobody has come back before. */
+        private fun later(app: Context, wait: Long) {
+            if (!isSilent(app)) return
+            app.getSystemService(JobScheduler::class.java)?.schedule(JobInfo.Builder(JOB, ComponentName(app, UpdateJob::class.java)).setMinimumLatency(wait).build())
+        }
+
+        private fun isMetered(app: Context) = app.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+
+        /** Nobody uses the app: looks for a new version, gets it where the network costs nothing, and installs it. Looks again later. */
+        fun byItself(app: Context) {
+            if (isInFront || !one.tryLock()) return
+            try {
+                val files = files(app)
+                if (System.currentTimeMillis() - files.asked !in 0..EVERY) files.ask()
+                val release = files.known()
+                val file = release?.let { files.ready(it) ?: if (isMetered(app)) null else files.load(it) }
+                // A reply that is read aloud and a large file on its way would end with the app; connections are made anew by [Updated].
+                val isBusy = AloudService.isRunning || CopyNote.isRunning
+                if (!isInFront) later(app, if (file != null && isBusy) AWAY else EVERY)
+                if (file != null && !isBusy && !isInFront && isSilent(app)) commit(app, file, files.profile(file), quiet = true)
+            } finally {
+                one.unlock()
+            }
+        }
         const val QUIET = "quiet"
         private const val SHORT = 300L
         private const val LONG = 20_000L
@@ -209,16 +241,26 @@ class UpdateAnswer : BroadcastReceiver() {
     }
 }
 
-/** Installs what is ready while nobody uses the app. [AppUpdate.came] takes it back. */
+/**
+ * A new version of the app runs for the first time. That Android started it for this is all that is needed: with notifications
+ * on the app connects as it starts and [WatchService] is up again, which Android allows from here without a window.
+ */
+class Updated : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val held = goAsync()
+        Thread({
+            // Android may end a process that has nothing to do before the app has read whether to connect.
+            for (i in 1..50) if (!WatchService.isUp) Thread.sleep(100)
+            held.finish()
+        }, "tern-updated").start()
+    }
+}
+
+/** Updates the app while nobody uses it. [AppUpdate.came] takes it back. */
 class UpdateJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         Thread({
-            val files = AppUpdate.files(this)
-            val file = files.known()?.let(files::ready)
-            // Not while a reply is read aloud or the machines are followed: that would end with the app.
-            val me = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
-            val isBusy = me.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
-            if (file != null && !isBusy && AppUpdate.isSilent(this)) AppUpdate.commit(this, file, files.profile(file), quiet = true)
+            AppUpdate.byItself(this)
             jobFinished(params, false)
         }, "tern-update").start()
         return true

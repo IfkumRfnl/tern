@@ -250,23 +250,17 @@ enum class SendState {
     /** Sent, no word from the machine yet; the same command is tried again. */
     Retrying,
 
-    /** Given up before the machine could be asked. It may have arrived, so it can neither be edited nor sent anew. */
+    /** Sent, and the machine was gone before it answered. It may have arrived; the same command goes again when the machine is back. */
     Unknown,
 
     /** The machine was asked and does not have it. */
     NotDelivered,
 
-    /** Never left the phone and is too old to leave by itself. */
+    /** Never left the phone, and does not leave by itself: it could not be kept, or a file of it did not come through. */
     NotSent,
 
     /** The machine said no. */
     Refused,
-
-    /** Sent, the machine was asked for a while and could not say. The user may have the same message sent once more. */
-    Unproven,
-
-    /** Sent, and nobody can say whether it arrived (the thread is gone, or cannot be looked at): the user may drop it. */
-    Unfindable,
 
     /** What the phone kept of it is damaged. It is shown and not touched; the user may drop it. */
     Unreadable,

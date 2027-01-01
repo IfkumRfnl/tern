@@ -15,8 +15,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.Optional
 
-/** The connection to [machine], as far as it decides what is said about a command. [isLong]: an uncertain message has been looked for long enough. */
-class SendWeather(val isOnline: Boolean, val machine: String = "", val isLong: (messageId: String) -> Boolean = { false })
+/** The connection to [machine], as far as it decides what is said about a command. */
+class SendWeather(val isOnline: Boolean, val machine: String = "")
 
 /** The commands of one thread that are on their way, in the words of the composer (decisions 008 and 011). Pure; any thread. */
 object SentCommands {
@@ -70,7 +70,7 @@ object SentCommands {
 
     /** The messages, oldest first. One whose thread could not be made says what happened to that. */
     fun messages(items: List<OutboxItem>, weather: SendWeather, interactionMode: String): List<OutgoingMessage> {
-        // One in doubt is looked up or made again by itself, and nothing of the message has left: it waits as any other.
+        // One in doubt is made again by itself, and nothing of the message has left: it waits as any other.
         val stopped = creation(items)?.takeIf { it.status in STOPPED && stateOf(it, weather) !in setOf(SendState.Unknown, SendState.Retrying) }
         return items.filter(::isMessage).mapNotNull { item ->
             val says = if (item.status == OutboxStatus.Queued && stopped != null) stopped else item
@@ -79,10 +79,10 @@ object SentCommands {
                 checkNotNull(item.command.messageId), Draft(head(item)?.text.orEmpty()), head(item)?.attachments.orEmpty(), state = state, interactionMode = interactionMode, mode = head(item)?.mode ?: SendMode.Start,
                 note = when (state) {
                     SendState.Refused -> says.refusal.orEmpty()
-                    SendState.Waiting -> weather.machine
+                    SendState.Waiting, SendState.Unknown -> weather.machine
                     else -> ""
                 },
-                canEdit = says.canDiscard && !says.mayHaveArrived,
+                canEdit = says.canDiscard,
             )
         }
     }
@@ -93,22 +93,13 @@ object SentCommands {
         OutboxStatus.InFlight -> SendState.Sending
         OutboxStatus.Acked -> SendState.Sent
         OutboxStatus.Confirmed -> null
-        OutboxStatus.Unknown -> uncertain(item, weather)
-        OutboxStatus.Rejected -> if (mayDrop(item)) SendState.Unfindable else SendState.Refused
-        OutboxStatus.NotDelivered -> if (mayDrop(item)) SendState.Unfindable else SendState.NotDelivered
+        OutboxStatus.Unknown -> if (weather.isOnline) SendState.Retrying else SendState.Unknown
+        OutboxStatus.Rejected -> SendState.Refused
+        OutboxStatus.NotDelivered -> SendState.NotDelivered
         OutboxStatus.NotSent -> SendState.NotSent
         OutboxStatus.Unreadable -> SendState.Unreadable
         // Of answers only.
         OutboxStatus.AnsweredElsewhere -> null
-    }
-
-    private fun mayDrop(item: OutboxItem) = item.canDiscard && item.mayHaveArrived
-
-    private fun uncertain(item: OutboxItem, weather: SendWeather): SendState = when {
-        item.canDiscard -> SendState.Unfindable
-        !weather.isOnline -> SendState.Unknown
-        weather.isLong(item.command.messageId ?: item.command.commandId) -> SendState.Unproven
-        else -> SendState.Retrying
     }
 
     private val STOPPED = setOf(OutboxStatus.Unknown, OutboxStatus.Rejected, OutboxStatus.NotDelivered, OutboxStatus.NotSent)

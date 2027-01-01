@@ -18,9 +18,8 @@ internal class OutboxLane(val threadId: String) {
     /** Nothing goes out before the next look-up, unless there can be none. */
     var mustLook = false
 
-    /** Since when every look-up of the stream, and every page of its history, has failed. */
+    /** Since when every look-up of the stream has failed. */
     private var streamFails = NEVER
-    private var pagesFail = NEVER
 
     /** So long that nobody can be asked to wait for it. */
     private var failsTooLong = false
@@ -28,9 +27,6 @@ internal class OutboxLane(val threadId: String) {
     /** The first look-up of this connection, by the clock of the process. */
     var lookedAt = NEVER
         private set
-
-    /** Looked up as far back as this connection does it, and that proved nothing. */
-    var isExhausted = false
 
     private var items: List<OutboxItem>? = null
 
@@ -47,16 +43,10 @@ internal class OutboxLane(val threadId: String) {
     /** A look-up that worked, of the stream. */
     fun lookedUp(now: Long) {
         if (lookedAt == NEVER) lookedAt = now
-        isExhausted = false
         mustLook = false
         isBarred = false
         streamFails = NEVER
-        if (pagesFail == NEVER) failsTooLong = false
-    }
-
-    fun pageCame() {
-        pagesFail = NEVER
-        if (streamFails == NEVER) failsTooLong = false
+        failsTooLong = false
     }
 
     /** The socket is gone: what was found or failed on it says nothing about the next. */
@@ -64,39 +54,30 @@ internal class OutboxLane(val threadId: String) {
         lookedAt = NEVER
         isBarred = false
         streamFails = NEVER
-        pagesFail = NEVER
         failsTooLong = false
     }
 
     fun streamFailed(since: Long, now: Long) {
-        streamFails = first(streamFails, since, now)
+        // A clock that went back starts it again.
+        streamFails = if (streamFails == NEVER || streamFails > now) since else minOf(streamFails, since)
         if (now - streamFails >= FAILING) failsTooLong = true
     }
 
-    fun pageFailed(now: Long) {
-        pagesFail = first(pagesFail, now, now)
-        if (now - pagesFail >= FAILING) failsTooLong = true
-    }
-
-    /** A clock that went back starts it again. */
-    private fun first(before: Long, since: Long, now: Long) = if (before == NEVER || before > now) since else minOf(before, since)
-
     /**
-     * Whether the user may take [entry] back. What was sent may have arrived: it needs a look-up after its last send and
-     * refusal that reaches back past its first send, or a thread that cannot be looked up. What was refused is let go also
-     * when looking further would tell nothing, and at once when the server has a receipt of the rejection.
+     * Whether the user may take [entry] back. What is not urgent always, but while it is being sent: as in T3, and with a
+     * warning if it may have arrived. An urgent one that was sent may have arrived: it needs a look-up after its last send and
+     * refusal, or a thread that cannot be looked up. What was refused is let go at once when the server has a receipt of the
+     * rejection.
      */
     fun canDiscard(entry: OutboxEntry): Boolean = when (entry.status) {
         OutboxStatus.Queued, OutboxStatus.NotDelivered, OutboxStatus.AnsweredElsewhere, OutboxStatus.NotSent, OutboxStatus.Unreadable -> true
-        OutboxStatus.Rejected -> entry.isProvenAbsent || entry.wasRejectedBefore || cannotLook || isGoneFor(entry) || isExhaustedFor(entry)
-        OutboxStatus.Unknown -> cannotLook || isGoneFor(entry)
+        OutboxStatus.Rejected -> !entry.isUrgent || entry.isProvenAbsent || entry.wasRejectedBefore || cannotLook || isGoneFor(entry)
+        OutboxStatus.Unknown -> !entry.isUrgent || cannotLook || isGoneFor(entry)
         OutboxStatus.InFlight, OutboxStatus.Acked, OutboxStatus.Confirmed -> false
     }
 
     /** It is gone, and was looked for after the entry's last send and refusal. */
     private fun isGoneFor(entry: OutboxEntry) = isGone && entry.sentOn == OutboxEntry.NOWHERE
-
-    private fun isExhaustedFor(entry: OutboxEntry) = isExhausted && facts != null && entry.sentOn == OutboxEntry.NOWHERE
 
     fun changed() {
         items = null

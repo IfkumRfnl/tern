@@ -42,7 +42,7 @@ Object.assign(summary, await recordedSessions(join(root, 'fixtures'), folder('re
 
 writeFileSync(join(out, 'view.json'), JSON.stringify({ t3Ref: T3_REF, threeState: THREE_STATE, spec: SPEC }, null, 1) + '\n');
 const schema = { events: EVENT_TYPES, items: ITEM_TYPES, notCovered: UNCOVERED_EVENTS,
-  shell: contracts.OrchestrationV2ShellStreamItem.members.map((m) => m.fields.kind.literal) };
+  shell: contracts.OrchestrationV2ShellStreamItemBase.members.map((m) => m.fields.kind.literal) };
 writeFileSync(join(out, 'coverage.json'), JSON.stringify({ t3Ref: T3_REF, schema, ...coverage(join(root, 'fixtures'), out), sessions: summary }, null, 1) + '\n');
 
 const bytes = (dir) => readdirSync(dir, { withFileTypes: true }).reduce((sum, e) => sum + (e.isDirectory() ? bytes(join(dir, e.name)) : statSync(join(dir, e.name)).size), 0);

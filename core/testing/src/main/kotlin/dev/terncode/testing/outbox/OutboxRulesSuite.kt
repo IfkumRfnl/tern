@@ -18,6 +18,13 @@ abstract class OutboxRulesSuite(private val factory: OutboxFactory) {
 
     private fun OutboxWorld.send(text: String, thread: String = A): String = requireNotNull(submit(SendMessage(thread, text)))
 
+    /** An answer: unlike a message it is looked up before it goes again, three times and for two minutes at most. */
+    private fun OutboxWorld.accept(): String {
+        server.pending[A] = mutableSetOf("request-1")
+        online()
+        return requireNotNull(submit(AnswerRequest(A, "request-1", "accept")))
+    }
+
     private fun OutboxWorld.reconnect() { disconnect(); advance(500); online() }
 
     @Test
@@ -112,9 +119,9 @@ abstract class OutboxRulesSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `nothing goes again before the thread is synchronized`() {
-        val world = world(NeverArrives).apply { online() }
-        val id = world.send("hello")
+    fun `an answer does not go again before the thread is synchronized`() {
+        val world = world(NeverArrives)
+        val id = world.accept()
         world.connect()
         repeat(20) { world.advance(1_000) }
         assertEquals(1, world.sends(id).size)
@@ -127,11 +134,11 @@ abstract class OutboxRulesSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `the reply was lost but the message is there, so nothing goes again`() {
+    fun `the reply was lost but the message is there, so it goes again and runs once`() {
         val world = world(AnswerLost).apply { online() }
         val id = world.send("hello")
         world.runClean(THREADS)
-        assertEquals(1, world.sends(id).size)
+        assertEquals(1, world.sends(id).map { it.command }.toSet().size)
         assertEquals(1, world.server.runs.size)
     }
 
@@ -148,9 +155,9 @@ abstract class OutboxRulesSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `at most three sends, then it is not delivered`() {
-        val world = world(NeverArrives, NeverArrives, NeverArrives, NeverArrives, NeverArrives).apply { online() }
-        val id = world.send("hello")
+    fun `an answer is sent three times at most, then it is not delivered`() {
+        val world = world(NeverArrives, NeverArrives, NeverArrives, NeverArrives, NeverArrives)
+        val id = world.accept()
         repeat(10) { world.online(); world.advance(2_000) }
         assertEquals(OutboxWorld.MAX_SENDS, world.sends(id).size)
         world.waitForTheEnd()
@@ -160,9 +167,9 @@ abstract class OutboxRulesSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `after two minutes nothing goes again`() {
-        val world = world(NeverArrives).apply { online() }
-        val id = world.send("hello")
+    fun `after two minutes an answer does not go again`() {
+        val world = world(NeverArrives)
+        val id = world.accept()
         world.advance(OutboxWorld.WINDOW + 1)
         world.online()
         world.settled()
@@ -172,8 +179,8 @@ abstract class OutboxRulesSuite(private val factory: OutboxFactory) {
 
     @Test
     fun `just before two minutes it still goes again`() {
-        val world = world(NeverArrives).apply { online() }
-        val id = world.send("hello")
+        val world = world(NeverArrives)
+        val id = world.accept()
         world.advance(OutboxWorld.WINDOW - 2_000)
         world.online()
         world.advance(1_000)
@@ -182,8 +189,8 @@ abstract class OutboxRulesSuite(private val factory: OutboxFactory) {
 
     @Test
     fun `two minutes end while the phone is offline`() {
-        val world = world(NeverArrives).apply { online() }
-        val id = world.send("hello")
+        val world = world(NeverArrives)
+        val id = world.accept()
         repeat(130) { world.advance(1_000) }
         // PLAN.md 4.3 says not delivered here; decision 008.1 corrects it to unknown until a look-up (LookUpSuite).
         assertTrue(world.outbox.status(id).let { it == Status.Unknown || it == Status.NotDelivered }, "the user must see it without a connection")

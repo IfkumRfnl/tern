@@ -1,5 +1,5 @@
 {
- "t3Ref": "2fe9f93296e63a7f20f6e2f44afa804960594d65",
+ "t3Ref": "7a93e6fa8d66ee4c6ff4ba14a35730295b1de382",
  "schema": {
   "events": [
    "thread.created",
@@ -88,10 +88,12 @@
   "shell": [
    "synchronized",
    "snapshot-required",
+   "cursor",
    "snapshot",
    "project.updated",
    "project.removed",
    "thread.updated",
+   "thread.patched",
    "thread.removed"
   ]
  },
@@ -101,15 +103,15 @@
   "run-attempt.updated": 161,
   "node.updated": 124,
   "subagent.updated": 138,
-  "provider-session.updated": 36,
+  "provider-session.updated": 38,
   "provider-thread.updated": 112,
   "provider-turn.updated": 52,
   "runtime-request.updated": 25,
-  "message.updated": 235,
+  "message.updated": 236,
   "checkpoint-scope.created": 37,
   "checkpoint.captured": 50,
   "context-transfer.updated": 19,
-  "turn-item.updated": 476,
+  "turn-item.updated": 478,
   "thread.deleted": 4,
   "thread.created": 10,
   "thread.archived": 17,
@@ -140,7 +142,7 @@
   "run.output-submitted": 15,
   "run-attempt.created": 28,
   "provider-session.attached": 31,
-  "provider-session.detached": 22,
+  "provider-session.detached": 24,
   "plan.updated": 13,
   "checkpoint.rollback-requested": 11,
   "context-handoff.updated": 9,
@@ -148,14 +150,14 @@
  },
  "items": {
   "notification": 11,
-  "user_message": 39,
+  "user_message": 40,
   "assistant_message": 138,
   "reasoning": 9,
   "proposed_plan": 7,
   "todo_list": 8,
   "user_input_request": 8,
   "file_change": 22,
-  "command_execution": 46,
+  "command_execution": 47,
   "file_search": 10,
   "web_search": 6,
   "approval_request": 10,
@@ -177,18 +179,18 @@
  },
  "itemsInSnapshots": {
   "notification": 14,
-  "user_message": 156,
-  "assistant_message": 269,
-  "reasoning": 22,
+  "user_message": 108,
+  "assistant_message": 232,
+  "reasoning": 118,
   "proposed_plan": 6,
   "todo_list": 4,
   "user_input_request": 11,
-  "file_change": 23,
-  "command_execution": 177,
+  "file_change": 119,
+  "command_execution": 208,
   "file_search": 10,
   "web_search": 7,
   "approval_request": 11,
-  "checkpoint": 53,
+  "checkpoint": 37,
   "run_interrupt_request": 8,
   "run_interrupt_result": 9,
   "system_notice": 7,
@@ -201,7 +203,7 @@
   "link_request": 10,
   "feedback_request": 8,
   "handoff_request": 11,
-  "dynamic_tool": 27,
+  "dynamic_tool": 123,
   "subagent": 17,
   "telepathy": 2
  },
@@ -215,7 +217,7 @@
  "shellAndMarkers": {
   "synchronized": 111,
   "snapshot": 25,
-  "thread.updated": 411,
+  "thread.updated": 410,
   "project.updated": 85,
   "snapshot (enrichment)": 59,
   "project.removed": 26,
@@ -531,11 +533,11 @@
    "checks": 2
   },
   "recorded/sessions-delete-0": {
-   "values": 33,
+   "values": 35,
    "checks": 2
   },
   "recorded/sessions-failed-0": {
-   "values": 25,
+   "values": 29,
    "checks": 2
   },
   "recorded/sessions-fork-0": {
@@ -555,7 +557,7 @@
    "checks": 3
   },
   "recorded/sessions-question-0": {
-   "values": 37,
+   "values": 39,
    "checks": 2
   },
   "recorded/sessions-queue-steer-0": {
@@ -575,15 +577,15 @@
    "checks": 4
   },
   "recorded/sessions-rollback-0": {
-   "values": 97,
+   "values": 93,
    "checks": 3
   },
   "recorded/sessions-shell-0": {
-   "values": 14,
+   "values": 13,
    "checks": 2
   },
   "recorded/sessions-shell-1": {
-   "values": 40,
+   "values": 42,
    "checks": 2
   },
   "recorded/sessions-short-0": {
@@ -595,7 +597,7 @@
    "checks": 2
   },
   "recorded/sessions-stream-tools-0": {
-   "values": 76,
+   "values": 77,
    "checks": 3
   },
   "recorded/frames-acks-0": {

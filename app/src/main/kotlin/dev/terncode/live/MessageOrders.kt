@@ -20,13 +20,8 @@ internal class MessageOrders(private val backend: Backend, private val sends: Se
             // A message that waits for its thread to be made: that is what is tried again.
             val what = SentCommands.creation(machine.commands(id))?.takeIf { item.status == OutboxStatus.Queued && it.status != OutboxStatus.Queued } ?: item
             guarded {
-                when {
-                    what.status != OutboxStatus.Unknown -> machine.retry(what.command.commandId)
-                    // The connection first; then the thread is looked up before anything goes.
-                    !machine.isOnline -> machine.retryNow()
-                    // The same command under the same id: the machine has a receipt if it came.
-                    else -> machine.sendAgain(what.command.commandId)
-                }
+                // One in doubt goes again by itself as soon as the connection is there.
+                if (what.status != OutboxStatus.Unknown) machine.retry(what.command.commandId) else if (!machine.isOnline) machine.retryNow()
             }
         }
     }
@@ -38,8 +33,8 @@ internal class MessageOrders(private val backend: Backend, private val sends: Se
     }
 
     /**
-     * The words go to the field when it is certain that the machine does not have the message: they are on the disk before
-     * the outbox lets go of it, and stay there until the field has them.
+     * The words go to the field unless the message is just being sent or has arrived: they are on the disk before the
+     * outbox lets go of it, and stay there until the field has them. As in T3 also those of one that is tried again.
      */
     fun takeBack(messageId: String, typed: Draft?, attachments: List<Attachment> = emptyList()) {
         val words = typed ?: return
@@ -50,8 +45,7 @@ internal class MessageOrders(private val backend: Backend, private val sends: Se
                 if (!sends.takeBack(messageId, machine)) backend.notice("It has been delivered, so it cannot be edited")
                 return@on forget(machine)
             }
-            // Only these are certain; anything else may have arrived, whatever the screen still shows.
-            if (item.status !in EDITABLE || item.mayHaveArrived || !item.canDiscard) return@on backend.notice(NOT_EDITABLE)
+            if (!item.canDiscard) return@on backend.notice(NOT_EDITABLE)
             // A thread that cannot be made takes no second try: the words are for a new one.
             val isLost = SentCommands.creation(machine.commands(id))?.let { it.status != OutboxStatus.Queued } == true
             val to = if (isLost) Drafts.NEW else draftKey
@@ -85,14 +79,12 @@ internal class MessageOrders(private val backend: Backend, private val sends: Se
         false
     }
 
-    /** [isTold]: the user knows that it may have been delivered. Else it was said that it was not sent, and that must still be so. */
-    fun discard(messageId: String, isTold: Boolean) = backend.on(env, { sends.drop(messageId, null) }) { machine ->
+    fun discard(messageId: String) = backend.on(env, { sends.drop(messageId, null) }) { machine ->
         val item = itemOf(machine, messageId)
         // What the machine may have is not taken from under it.
         val left = item?.takeIf { !it.mayHaveArrived }?.let { SentCommands.head(it)?.attachments }.orEmpty()
         when {
-            item != null && !isTold && (item.mayHaveArrived || item.status == OutboxStatus.Unknown) -> backend.notice("It may have been delivered by now")
-            item != null && !dropped(machine, item) -> backend.notice(if (item.status == OutboxStatus.Queued || item.status == OutboxStatus.InFlight) "It is on its way" else "The machine is being asked about it")
+            item != null && !dropped(machine, item) -> backend.notice(if (item.status == OutboxStatus.Queued || item.status == OutboxStatus.InFlight) "It is on its way" else "It cannot be dropped now")
             item == null && !sends.drop(messageId, machine) -> backend.notice("It has been delivered")
             item != null -> backend.attachments.dropped(messageId, env, left)
         }
@@ -100,7 +92,6 @@ internal class MessageOrders(private val backend: Backend, private val sends: Se
     }
 
     private companion object {
-        const val NOT_EDITABLE = "It may have been delivered, so it cannot be edited"
-        val EDITABLE = setOf(OutboxStatus.NotDelivered, OutboxStatus.NotSent, OutboxStatus.Rejected, OutboxStatus.Queued)
+        const val NOT_EDITABLE = "It is being sent, so it cannot be edited"
     }
 }

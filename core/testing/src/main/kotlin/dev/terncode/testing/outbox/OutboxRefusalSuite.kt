@@ -6,7 +6,6 @@ import dev.terncode.testing.outbox.Fate.Hangs
 import dev.terncode.testing.outbox.Fate.NeverArrives
 import dev.terncode.testing.outbox.Fate.RefusedEarly
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -29,20 +28,6 @@ abstract class OutboxRefusalSuite(private val factory: OutboxFactory) {
     private fun assertConfirmed(world: OutboxWorld, id: String) = assertTrue(world.status(id).let { it == null || it == Status.Confirmed }, "${world.status(id)}")
 
     // The first send
-
-    @Test
-    fun `applied, then refused, is not refused`() {
-        val world = world(AppliedThenRefused).apply { online() }
-        val id = world.send("hello")
-        world.answer()
-        assertEquals(Status.Unknown, world.status(id))
-        assertFalse(world.discard(id), "nobody has looked since")
-        world.stream()
-        assertConfirmed(world, id)
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(id).size)
-        assertEquals(1, world.server.runs.size)
-    }
 
     @Test
     fun `applied, then refused, then a restart or a lost socket`() {
@@ -122,18 +107,6 @@ abstract class OutboxRefusalSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `a refused repeat is unknown, whatever refused it`() {
-        for (fate in listOf(Busy, RefusedEarly)) {
-            val (world, id) = refusedRepeat(fate)
-            assertFalse(world.discard(id), "$fate: nobody has looked since")
-            world.stream()
-            assertConfirmed(world, id)
-            world.runClean(THREADS)
-            assertEquals(1, world.server.runs.size)
-        }
-    }
-
-    @Test
     fun `a refused repeat is unknown after a restart`() {
         for (fate in listOf(Busy, RefusedEarly)) {
             val (world, id) = refusedRepeat(fate)
@@ -202,24 +175,6 @@ abstract class OutboxRefusalSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `an ambiguous refusal after a look-up takes back not delivered`() {
-        val world = world(Hangs).apply { online() }
-        val id = world.send("hello")
-        val command = world.sends(id).single().command
-        world.disconnect()
-        world.offline(130)
-        world.online()
-        world.settled()
-        assertEquals(Status.NotDelivered, world.status(id))
-        world.server.handle(command)
-        world.reply(id, Reply.Refused("Failed to dispatch orchestration command.", Refusal.Ambiguous))
-        assertNotEquals(Status.NotDelivered, world.status(id), "it was alive after the look-up")
-        assertFalse(world.discard(id))
-        world.runClean(THREADS)
-        assertConfirmed(world, id)
-    }
-
-    @Test
     fun `a refusal does not take an acceptance back`() {
         for (refusal in Refusal.entries) {
             val world = world().apply { online() }
@@ -259,18 +214,6 @@ abstract class OutboxRefusalSuite(private val factory: OutboxFactory) {
         world.runClean(THREADS)
         assertNotEquals(Status.Rejected, world.status(id))
         assertTrue(world.sends(id).size <= OutboxWorld.MAX_SENDS)
-    }
-
-    @Test
-    fun `three refusals that say nothing are three sends`() {
-        val world = world(Busy, Busy, Busy, Busy, Busy).apply { online() }
-        val id = world.send("hello")
-        repeat(12) { world.answer(); world.disconnect(); world.online(); world.advance(2_000) }
-        assertTrue(world.sends(id).size <= OutboxWorld.MAX_SENDS)
-        assertEquals(Status.Unknown, world.status(id), "half a minute has not passed since the last send, or it was sent three times")
-        world.waitForTheEnd()
-        world.reconnect()
-        assertEquals(Status.NotDelivered, world.status(id))
     }
 
     @Test

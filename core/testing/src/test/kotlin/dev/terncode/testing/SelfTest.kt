@@ -4,9 +4,7 @@ import dev.terncode.testing.golden.Golden
 import dev.terncode.testing.golden.Fixtures
 import dev.terncode.testing.golden.RawJson
 import dev.terncode.testing.golden.Step
-import dev.terncode.testing.outbox.OutboxFactory
-import dev.terncode.testing.outbox.OutboxRulesSuite
-import dev.terncode.testing.outbox.OutboxUserSuite
+import dev.terncode.testing.suite.DecoderSuite
 import dev.terncode.testing.suite.RecordedSuite
 import dev.terncode.testing.suite.ShellGoldenSuite
 import dev.terncode.testing.suite.ShellPropertySuite
@@ -23,7 +21,6 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 
 // The suites as a module would subclass them. They are nested and not inner, so Gradle does not run them by themselves.
 private var core: () -> CoreUnderTest = { error("no core") }
-private var outbox: OutboxFactory = OutboxFactory { error("no outbox") }
 
 /** Runs the suites against cores that are wrong on purpose and, on request, against T3's own client. */
 class SelfTest {
@@ -39,11 +36,10 @@ class SelfTest {
 
     internal class ShellProperties : ShellPropertySuite({ core() })
 
-    internal class OutboxRules : OutboxRulesSuite({ ports -> outbox.start(ports) })
+    internal class Decoders : DecoderSuite({ core() })
 
-    internal class OutboxUser : OutboxUserSuite({ ports -> outbox.start(ports) })
-
-    private val outboxSuites = listOf(OutboxRules::class, OutboxUser::class)
+    /** The server sends these to a client that asks for them, and this one does not (`acceptShellDeltas`, `acceptCompactShell`). */
+    private val ON_REQUEST = setOf("cursor", "thread.patched")
 
     private val coreSuites = listOf(ThreadGoldens::class, ShellGoldens::class, Recordings::class, WorkPages::class, ThreadProperties::class, ShellProperties::class)
 
@@ -79,17 +75,6 @@ class SelfTest {
     }
 
     @Test
-    fun `the outbox suite can be passed and fails every faulty toy`() {
-        outbox = OutboxFactory { ToyOutbox(it) }
-        for (suite in outboxSuites) run(suite).let { report("ToyOutbox", suite, it); assertEquals(emptyMap<String, Throwable>(), it.failures) }
-        for (fault in OutboxFault.FIRST_ROUND) {
-            outbox = OutboxFactory { ToyOutbox(it, fault) }
-            val outcomes = outboxSuites.map { suite -> run(suite).also { report(fault.name, suite, it) } }
-            assertTrue(outcomes.any { it.failures.isNotEmpty() }, "$fault passes")
-        }
-    }
-
-    @Test
     @EnabledIfSystemProperty(named = "tern.oracle", matches = "true")
     fun `T3's own client passes every suite`() {
         core = { OracleCore() }
@@ -107,6 +92,27 @@ class SelfTest {
         }
     }
 
+    /** The two tests of the decoder suite that say what must come of a value; the others only ask for no harm. */
+    @Test
+    @EnabledIfSystemProperty(named = "tern.oracle", matches = "true")
+    fun `T3's own client agrees about unknown fields and sequences`() {
+        core = { OracleCore() }
+        val outcome = run(Decoders::class, listOf("a field nobody knows changes nothing, whatever is in it", "a sequence that is no sequence is refused"))
+        report("T3", Decoders::class, outcome)
+        assertTrue(outcome.failures.isEmpty(), outcome.failures.keys.toString())
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "tern.slow", matches = "true")
+    fun `the decoder suite can be passed and fails every faulty toy`() {
+        core = { ToyDecoderCore() }
+        assertEquals(emptyMap<String, Throwable>(), run(Decoders::class).failures)
+        for (fault in ToyDecoderCore.Fault.entries) {
+            core = { ToyDecoderCore(fault) }
+            assertTrue(run(Decoders::class).failures.isNotEmpty(), "$fault passes")
+        }
+    }
+
     @Test
     fun `every event type and every item type has a golden, except those listed as not covered`() {
         val coverage = RawJson.parse(Fixtures.text("core/coverage.json"))
@@ -115,7 +121,7 @@ class SelfTest {
         assertEquals(emptyList<String>(), missing, "events")
         assertEquals(emptyList<String>(), names("items").filter { it !in coverage.getValue("items").jsonObject }, "items as events")
         assertEquals(emptyList<String>(), names("items").filter { it !in coverage.getValue("itemsInSnapshots").jsonObject }, "items in snapshots")
-        assertEquals(emptyList<String>(), names("shell").filter { it !in coverage.getValue("shellAndMarkers").jsonObject }, "shell items")
+        assertEquals(emptyList<String>(), names("shell").filter { it !in coverage.getValue("shellAndMarkers").jsonObject } - ON_REQUEST, "shell items")
     }
 
     @Test

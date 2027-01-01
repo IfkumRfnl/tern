@@ -1,7 +1,6 @@
 package dev.terncode.feature.composer.model
 
 import androidx.compose.runtime.Immutable
-import dev.terncode.design.text.PlainText
 
 /** What the agent waits for. Another request has another [id]. */
 @Immutable
@@ -176,7 +175,7 @@ fun answerable(r: PendingRequest): Boolean = !r.answered.stands && when (r) {
     is QuestionsRequest -> r.offer.live
 }
 
-/** There is nothing to read, so there is nothing that could be allowed. */
+/** The server tells of an approval before it tells what is asked. */
 fun hasNoWords(r: ApprovalRequest): Boolean = r.text.isBlank() && r.files.isEmpty()
 
 /** Whether the question may be put away without an answer. Never while an earlier word about it is unconfirmed. */
@@ -190,42 +189,12 @@ fun answerNotice(r: PendingRequest, reach: ThreadReach): String? = when {
     else -> reach.notice
 }
 
-/**
- * The choices besides Deny and Allow once: what the overflow offers. What allows it, for now or for good, needs the
- * [whole] of it in sight, like Allow.
- */
-fun moreOptions(r: ApprovalRequest, whole: Boolean): List<ApprovalOption> {
-    if (!answerable(r)) return emptyList()
-    val given = r.offer.options ?: listOf(UsualMore)
-    return given.filter {
-        when (it.decision) {
-            Decision.Accept, Decision.Decline -> false
-            Decision.AcceptForSession, Decision.AcceptAlways -> whole
-            Decision.Cancel -> true
-        }
-    }
-}
+/** Every choice of an approval, each a button: the provider's own, else T3's usual three. */
+fun approvalOptions(r: ApprovalRequest): List<ApprovalOption> = r.offer.options ?: Usual
 
-/** T3's own label. How far it reaches is the provider's business: nothing more is said about it. */
-private val UsualMore = ApprovalOption(Decision.AcceptForSession, "Allow session")
+private val Usual = listOf(
+    ApprovalOption(Decision.Accept, "Allow once"), ApprovalOption(Decision.AcceptForSession, "Allow session"), ApprovalOption(Decision.Decline, "Decline"),
+)
 
-/** Whether one tap may allow it: the provider offers that and nothing about it stays unseen. */
-fun offersAllow(r: ApprovalRequest): Boolean = r.offer.options?.any { it.decision == Decision.Accept } ?: true
-
-fun offersDeny(r: ApprovalRequest): Boolean = r.offer.options?.any { it.decision == Decision.Decline } ?: true
-
-/** The most files that stand on the card, all of them visible without scrolling. */
-const val FILES_ON_CARD = 4
-
-/** More than this is not even measured: no card shows it whole. */
-private const val LONGEST_ON_CARD = 2_000
-
-/**
- * Can the text stand on the card as what it is? What the card then draws must also fit it, which only the layout
- * knows. Nothing to read (an empty command) is nothing to allow.
- */
-fun showsItself(r: ApprovalRequest): Boolean = when (r.kind) {
-    ApprovalKind.FileChange ->
-        r.files.isNotEmpty() && r.files.size <= FILES_ON_CARD && r.files.all { PlainText.lineShowsItself(it.path) }
-    else -> r.text.length <= LONGEST_ON_CARD && PlainText.linesShowThemselves(r.text)
-}
+/** Whether it can be allowed this once, which is what a row's Allow does. */
+fun offersAllow(r: ApprovalRequest): Boolean = approvalOptions(r).any { it.decision == Decision.Accept }

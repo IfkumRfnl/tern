@@ -10,7 +10,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -57,7 +56,6 @@ import dev.terncode.feature.settings.StoredPart
 import dev.terncode.feature.settings.TrackedProject
 import dev.terncode.feature.settings.Trackers
 import dev.terncode.feature.settings.tools.ToolsPage
-import dev.terncode.feature.settings.tools.hasTools
 import dev.terncode.feature.voice.AloudChoices
 import dev.terncode.feature.voice.AloudModels
 import dev.terncode.feature.voice.AloudSection
@@ -99,11 +97,8 @@ internal class SettingsFeature(private val app: AppModel) : Feature {
         val inbox by backend.inbox.state.collectAsState()
         val on = inbox.environments.filter { it.isOn }
         val online = on.count { it.link.online }
-        // Which machines have the page's settings is known when they are connected.
-        val calls = remember(inbox.environments) { backend.allCalls() }
-        val hasTools = calls.map { m -> key(m.environmentId) { m.config.collectAsState().value } }.any(::hasTools)
         val account = if (backend.connects) (backend.account.state.collectAsState().value as? AccountState.SignedIn)?.email.orEmpty() else ""
-        SettingsHome(theme, SettingsHomeState(account, if (inbox.environments.isEmpty()) "None" else "$online of ${on.size} connected"), (if (hasTools) emptySet() else NO_TOOLS) + (if (hasHomeWidgets()) emptySet() else NO_WIDGETS), ::go, onBack)
+        SettingsHome(theme, SettingsHomeState(account, if (inbox.environments.isEmpty()) "None" else "$online of ${on.size} connected"), if (hasHomeWidgets()) emptySet() else NO_WIDGETS, ::go, onBack)
     }
 
     fun go(page: SettingsPage) {
@@ -154,7 +149,7 @@ internal class SettingsFeature(private val app: AppModel) : Feature {
             SettingsPage.Tools -> {
                 val model = remember { model(backend) }
                 DisposableEffect(model) { onDispose(model::rest) }
-                ToolsPage(theme, model, overlays, link, { go(SettingsPage.Labs) }, { machine, thread -> app.stack.push(Destination.Thread(machine, thread)) }, onBack)
+                ToolsPage(theme, model, overlays, link, { machine, thread -> app.stack.push(Destination.Thread(machine, thread)) }, onBack)
             }
             SettingsPage.Providers -> ProvidersPage(theme, remember { backend.allCalls() }, connecting(backend).collectAsState(emptySet()).value, overlays, link, onBack)
             SettingsPage.Archive -> ArchivePage(theme, remember { backend.callsPinnedFirst() }, overlays, { app.stack.push(Destination.Thread(it.environmentId, it.id)) }, { m: MachineCalls, type, id -> m.order(type, id) }, onBack)
@@ -163,7 +158,7 @@ internal class SettingsFeature(private val app: AppModel) : Feature {
             SettingsPage.Linked -> {
                 val inbox by backend.inbox.state.collectAsState()
                 val calls = remember(inbox.environments) { backend.allCalls() }
-                LinkedPage(theme, calls, backend::addressesOf, overlays, { go(SettingsPage.Labs) }, onBack)
+                LinkedPage(theme, calls, backend::addressesOf, overlays, onBack)
             }
             SettingsPage.Diagnostics -> DiagnosticsPage(theme, remember { ProblemLog.lines() }, "Tern Code ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", produceState<List<AppCrash>?>(null) { value = withContext(Dispatchers.IO) { CrashLog.recent(context) } }.value, { text -> start(context, overlays, Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) }, onBack)
             SettingsPage.Widgets -> HomeWidgetsPage(theme, backend, overlays, { app.stack.push(it) }, onBack)
@@ -222,7 +217,6 @@ internal class SettingsFeature(private val app: AppModel) : Feature {
     override fun ScopeList(theme: Theme) = Unit
 
     private companion object {
-        val NO_TOOLS = setOf(SettingsPage.Tools)
         val NO_WIDGETS = setOf(SettingsPage.Widgets)
     }
 }

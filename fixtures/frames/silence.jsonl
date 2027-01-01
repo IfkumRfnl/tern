@@ -1,4 +1,4 @@
-{"t":20019,"s":0,"dir":"<","bytes":15,"text":"{\"_tag\":\"Pong\"}"}
-{"t":40031,"s":0,"dir":"<","bytes":15,"text":"{\"_tag\":\"Pong\"}"}
-{"t":60037,"s":0,"dir":"<","bytes":15,"text":"{\"_tag\":\"Pong\"}"}
-{"t":65008,"note":"65 s without client frames","pongs":3,"closed":false}
+{"t":20006,"s":0,"dir":"<","bytes":15,"text":"{\"_tag\":\"Pong\"}"}
+{"t":40009,"s":0,"dir":"<","bytes":15,"text":"{\"_tag\":\"Pong\"}"}
+{"t":60025,"s":0,"dir":"<","bytes":15,"text":"{\"_tag\":\"Pong\"}"}
+{"t":65018,"note":"65 s without client frames","pongs":3,"closed":false}

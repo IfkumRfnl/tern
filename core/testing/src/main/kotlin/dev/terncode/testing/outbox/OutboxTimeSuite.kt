@@ -1,112 +1,15 @@
 package dev.terncode.testing.outbox
 
-import dev.terncode.testing.outbox.Fate.Hangs
-import dev.terncode.testing.outbox.Fate.NeverArrives
 import dev.terncode.testing.outbox.OutboxWorld.Companion.DAY
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** Decision 011.6 (half a minute after the last send), 011.8 (when the store is tried again) and 011.13 (a clock that was set back). */
+/** Decision 011.8 (when the store is tried again) and 011.13 (a clock that was set back). */
 abstract class OutboxTimeSuite(private val factory: OutboxFactory) {
     private fun world(vararg fates: Fate) = OutboxWorld(factory, strict = true, third = true).also { it.fates += fates }
 
     private fun OutboxWorld.status(id: String) = outbox.status(id)
-
-    // Half a minute
-
-    /** Three sends within seconds, all lost, and a look-up right after the last. */
-    private fun lostThreeTimes(): Pair<OutboxWorld, String> {
-        val world = world(NeverArrives, NeverArrives, NeverArrives).apply { online() }
-        val id = world.send("hello")
-        repeat(2) { world.online(); world.advance(1_000) }
-        assertEquals(3, world.sends(id).size)
-        world.online()
-        return world to id
-    }
-
-    @Test
-    fun `within half a minute of the last send nothing is not delivered`() {
-        val (world, id) = lostThreeTimes()
-        assertEquals(Status.Unknown, world.status(id), "a look-up right after the send")
-        while (world.now - world.sends(id).last().at < 29_000) {
-            world.advance(1_000)
-            assertEquals(Status.Unknown, world.status(id), "${world.now - world.sends(id).last().at} ms after the last send")
-        }
-        world.advance(3_000)
-        assertEquals(Status.NotDelivered, world.status(id), "by itself, without another look-up")
-    }
-
-    @Test
-    fun `a message that lands in that half minute is confirmed`() {
-        val world = world(Hangs, NeverArrives, NeverArrives).apply { online() }
-        val id = world.send("hello")
-        val first = world.sends(id).single().command
-        world.disconnect()
-        repeat(2) { world.online(); world.advance(1_000) }
-        world.online()
-        world.advance(20_000)
-        assertEquals(Status.Unknown, world.status(id))
-        world.server.handle(first)
-        world.stream()
-        assertTrue(world.status(id).let { it == null || it == Status.Confirmed }, "${world.status(id)}")
-    }
-
-    @Test
-    fun `it is measured from the last send`() {
-        val world = world(NeverArrives, NeverArrives, NeverArrives).apply { online() }
-        val id = world.send("hello")
-        repeat(2) { world.offline(50); world.online() }
-        assertEquals(3, world.sends(id).size)
-        world.online()
-        world.advance(25_000)
-        assertEquals(Status.Unknown, world.status(id), "125 s after the first send, 25 s after the last")
-        world.advance(6_000)
-        assertEquals(Status.NotDelivered, world.status(id))
-    }
-
-    @Test
-    fun `a restart does not forget when it was sent`() {
-        val (world, id) = lostThreeTimes()
-        world.advance(10_000)
-        world.crash()
-        world.online()
-        assertEquals(Status.Unknown, world.status(id))
-        world.advance(15_000)
-        assertEquals(Status.Unknown, world.status(id), "${world.now - world.sends(id).last().at} ms after the last send")
-        world.advance(16_000)
-        assertEquals(Status.NotDelivered, world.status(id))
-    }
-
-    @Test
-    fun `a 404 right after the send is not delivered after half a minute`() {
-        for (isOvertaken in listOf(false, true)) {
-            val world = world(NeverArrives).apply { online() }
-            val id = world.send("hello")
-            if (isOvertaken) world.send("next")
-            world.delete(A)
-            world.online()
-            assertEquals(Status.Unknown, world.status(id), "overtaken $isOvertaken")
-            world.advance(25_000)
-            assertEquals(Status.Unknown, world.status(id), "overtaken $isOvertaken, 25 s later")
-            world.waitForTheEnd()
-            assertTrue(world.status(id) in setOf(Status.NotDelivered, Status.Rejected), "overtaken $isOvertaken: ${world.status(id)}")
-        }
-    }
-
-    @Test
-    fun `an overtaken message holds nothing up while it waits for its half minute`() {
-        val world = world(NeverArrives).apply { online() }
-        val first = world.send("first")
-        val second = world.send("second")
-        world.online()
-        world.answer()
-        world.stream()
-        assertEquals(1, world.sends(second).size)
-        assertEquals(Status.Unknown, world.status(first))
-        world.waitForTheEnd()
-        assertEquals(Status.NotDelivered, world.status(first))
-    }
 
     // The store
 

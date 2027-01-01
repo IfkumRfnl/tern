@@ -13,7 +13,7 @@ import java.util.zip.CRC32
 internal object OutboxRows {
     private const val VERSION = "3"
 
-    /** Of before decision 011: without the last numbers and the rollback. */
+    /** Of before decision 011: without the last numbers. */
     private const val OLD_VERSION = "2"
     private const val SEPARATOR = "\u001f"
     private const val FIELDS = 14
@@ -25,10 +25,9 @@ internal object OutboxRows {
 
     fun row(entry: OutboxEntry): OutboxRow = with(entry) {
         val request = (effect as? Effect.Request)?.requestId.orEmpty()
-        val rollback = firstRollback
         val fields = listOf(
-            sends, status.name, firstSentAt, lastSentAt, retriedAt, place, since, flags(entry), ackSequence, total, firstServerAt,
-            request.length, (rollback?.length ?: -1) + 1, request + rollback.orEmpty() + message,
+            sends, status.name, firstSentAt, lastSentAt, retriedAt, place, since, flags(entry), ackSequence, total, 0,
+            request.length, 0, request + message,
         ).joinToString(SEPARATOR)
         OutboxRow(command, VERSION + SEPARATOR + check(command, fields) + SEPARATOR + fields)
     }
@@ -45,7 +44,6 @@ internal object OutboxRows {
         if (entry.everSent) append('s')
         if (entry.overtaken) append('o')
         if (entry.isUrgent) append('u')
-        if (entry.isTapped && entry.status in UNDECIDED) append('t')
         if (entry.wasRejectedBefore && entry.status == Rejected) append('p')
     }
 
@@ -77,6 +75,8 @@ internal object OutboxRows {
         val status = OutboxStatus.entries.firstOrNull { it.name == fields[1] } ?: return null
         val entry = Fields(fields).entry(row.command, status)?.takeIf(::makesSense) ?: return null
         if (status == InFlight) entry.status = Unknown
+        // Of a version that gave up after two minutes: the user has sent something else since, so it does not go by itself now.
+        if (!entry.isUrgent && entry.overtaken && entry.status == Unknown) entry.status = NotDelivered
         return entry
     }
 
@@ -86,6 +86,7 @@ internal object OutboxRows {
         return fields.take(9) + listOf(total, "0", fields[9], "0", fields[10])
     }
 
+    /** The eleventh and the thirteenth were the server's clock and the last rollback, when a message was looked for before it went again. */
     private class Fields(private val all: List<String>) {
         private val text = all[13]
         private val flags = all[7]
@@ -99,11 +100,8 @@ internal object OutboxRows {
             val rollback = count(12)?.takeIf { maxOf(it - 1, 0) <= text.length - request } ?: return null
             val entry = OutboxEntry(command, effect(text.take(request)), 'u' in flags, status)
             if (!numbers(entry)) return null
-            entry.firstRollback = if (rollback == 0) null else text.substring(request, request + rollback - 1)
             entry.message = text.substring(request + maxOf(rollback - 1, 0))
             entry.overtaken = 'o' in flags
-            // One of before T-0104e can say so of a command that is over.
-            entry.isTapped = 't' in flags && status in UNDECIDED
             entry.wasRejectedBefore = 'p' in flags
             return entry.takeIf { ('s' in flags) == it.everSent }
         }
@@ -117,8 +115,7 @@ internal object OutboxRows {
             to.since = number(6) ?: return false
             to.ackSequence = number(8) ?: return false
             to.total = count(9) ?: return false
-            to.firstServerAt = number(10) ?: return false
-            return true
+            return number(10) != null
         }
 
         private fun effect(request: String): Effect = when (flags[0]) {
@@ -131,7 +128,7 @@ internal object OutboxRows {
 
     private fun makesSense(entry: OutboxEntry): Boolean = with(entry) {
         val sent = if (status == Queued || status == NotSent) !everSent else everSent || status !in WITH_SENDS
-        sent && sends in 0..OutboxEntry.MAX_SENDS && status != OutboxStatus.Unreadable && (effect != Effect.Message || command.messageId != null) &&
+        sent && (!isUrgent || sends <= OutboxEntry.MAX_SENDS) && status != OutboxStatus.Unreadable && (effect != Effect.Message || command.messageId != null) &&
             (!wasRejectedBefore || status == Rejected)
     }
 }

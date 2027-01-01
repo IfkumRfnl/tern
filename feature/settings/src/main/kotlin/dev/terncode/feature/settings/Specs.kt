@@ -159,13 +159,11 @@ internal object Specs {
             "Beta",
             listOf(
                 Spec.Switch("threadGroupsEnabled", "Thread groups", "Related threads stay together in the list. Long-press a thread, then More, to add it to a group", capability = "threadGroups"),
-                Spec.Switch("linkedEnvironmentsEnabled", "Linked machines", "Agents here may work on your other machines, and theirs here", capability = "peerLinks"),
                 Spec.Switch("workflowsEnabled", "Workflows", "Runs of several agents by a script", capability = "workflows"),
                 Spec.Switch("fastWorktreeCheckout", "Fast worktrees", "On a Mac: cloned from a kept checkout", capability = "fastWorktreeCheckout"),
                 Spec.Switch("deleteOldToolCalls", "Delete old tool calls", "Permanently, with the reasoning: when a subagent is idle for 2 days or another thread for 30. Long tool input and output from before a compaction goes after 2 days. Messages and answers stay. Only when the database is over 1 GiB", capability = "deleteOldToolCalls"),
-                // T3 has no capability for these two: a machine that has them says them among its settings.
+                // T3 has no capability for it: a machine that has it says it among its settings.
                 Spec.Switch("backgroundCompactionEnabled", "Background compaction", "A long conversation is made smaller ahead of time, so the agent does not stop for it", capability = "backgroundCompactionEnabled"),
-                Spec.Switch("mcpGatewayEnabled", "MCP gateway", "T3 Code handles the sign-in to MCP servers at an address. Sign in again here if you signed in elsewhere. Changes apply when the agent restarts", capability = "mcpGatewayEnabled"),
                 Spec.Switch("guestSharingEnabled", "Guest links", "Threads can be shared with somebody else"),
             ),
         ),

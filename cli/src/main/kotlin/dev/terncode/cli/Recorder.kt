@@ -15,7 +15,9 @@ import kotlinx.serialization.json.put
 class Scrubber(root: Path, private val secrets: List<String>) {
     private val paths: List<Pair<String, String>> = run {
         val home = System.getProperty("user.home")
-        listOf(root.toString() to "C:\\tern", home to "C:\\home").flatMap { (from, to) ->
+        // The sandbox lies in the main checkout, also when this is another one: its `.git` is a file that names it.
+        val main = root.resolve(".git").takeIf { Files.isRegularFile(it) }?.let { Path.of(Files.readString(it).substringAfter("gitdir:").trim()).resolve("../../..").normalize() }
+        listOfNotNull(root.toString() to "C:\\tern", main?.let { it.toString() to "C:\\tern" }, home to "C:\\home").flatMap { (from, to) ->
             // Plain, forward slashes, and JSON-escaped once and twice (JSON inside a JSON string).
             listOf(from to to, from.replace('\\', '/') to to.replace('\\', '/'), esc(from) to esc(to), esc(esc(from)) to esc(esc(to)))
         }.sortedByDescending { it.first.length }

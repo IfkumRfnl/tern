@@ -122,7 +122,11 @@ function pick(value, spec) {
 const COLLECTIONS = ['runs', 'attempts', 'nodes', 'subagents', 'providerSessions', 'providerThreads', 'providerTurns', 'runtimeRequests',
   'messages', 'checkpoints', 'checkpointScopes', 'contextTransfers'];
 
-const itemView = (item) => pick(item, [...SPEC.item, ...ITEMS[item.type]]);
+// `fullSizeBytes` is the true size where `sizeBytes` had to stay under what older clients accept: readers take the first.
+const sized = (view) => (view.attachments?.some?.((a) => a?.fullSizeBytes !== undefined)
+  ? { ...view, attachments: view.attachments.map(({ fullSizeBytes, ...a }) => ({ ...a, sizeBytes: fullSizeBytes ?? a.sizeBytes })) } : view);
+
+const itemView = (item) => sized(pick(item, [...SPEC.item, ...ITEMS[item.type]]));
 
 /** [projection] and [history] in wire form; [sync] is T3's own thread status. */
 export function threadView(sync, projection, history) {
@@ -130,7 +134,7 @@ export function threadView(sync, projection, history) {
   if (projection === null) return canonical(view);
   view.thread = pick(projection.thread, SPEC.thread);
   view.updatedAt = projection.updatedAt;
-  for (const name of COLLECTIONS) view[name] = projection[name].map((entity) => pick(entity, SPEC[name]));
+  for (const name of COLLECTIONS) view[name] = projection[name].map((entity) => sized(pick(entity, SPEC[name])));
   view.items = projection.turnItems.map(itemView);
   view.rows = projection.visibleTurnItems.map((row) => ({ ...pick(row, SPEC.row), item: itemView(row.item) }));
   return canonical(view);

@@ -34,7 +34,6 @@ class EnvironmentThreadsTest {
     private val rows = Rows()
     private val sent = ArrayList<OutboxCommand>()
     private val told = ArrayList<String>()
-    private var breaks = false
     private var ids = 0
     private val traits = ServerTraits(null, pagedThreadSnapshots = true)
     private val env = EnvironmentSync(
@@ -43,7 +42,6 @@ class EnvironmentThreadsTest {
             object : OutboxTransport {
                 override fun send(command: OutboxCommand) {
                     sent += command
-                    check(!breaks) { "broken" }
                 }
             },
             rows, clock::nowMillis, { "$it-sent-${++ids}" }, { _, id -> told += id },
@@ -68,127 +66,27 @@ class EnvironmentThreadsTest {
     // Look-ups
 
     @Test
-    fun `a thread that was deleted on the server while we knew it is found out over HTTP`() {
-        connected()
-        env.openThread(THREAD) { _, _ -> }.also { sink.send(snapshot(), SYNCHRONIZED) }.close()
-        val id = lost()
-        connected()
-        assertEquals(100L, transport.threadRequests.last().afterSequence)
-        http.thread = ThreadLoad.Missing
-        sink.failed(StreamFailure.Refused("Thread was not found"))
-        clock.advance(300)
-        assertEquals(OutboxStatus.Unknown, env.status(id), "half a minute has not passed since it was sent")
-        clock.advance(31_000)
-        assertEquals(OutboxStatus.NotDelivered, env.status(id))
-        val asked = http.threadCalls.size
-        clock.advance(120_000)
-        assertEquals(asked, http.threadCalls.size, "it is let go")
-    }
-
-    @Test
-    fun `a delete event is a look-up, and ends what was acknowledged`() {
+    fun `a delete event ends what was acknowledged`() {
         connected()
         val open = env.openThread(THREAD) { _, _ -> }
         sink.send(snapshot(), SYNCHRONIZED)
         val acked = submit()
         env.reply(acked, OutboxReply.Accepted(9_000))
-        breaks = true
-        val lost = submit()
-        assertEquals(OutboxStatus.Unknown, env.status(lost))
         sink.send(event(101, "thread.deleted", Synthetic.thread()))
         assertTrue(env.isConfirmed(acked))
-        assertEquals(OutboxStatus.Unknown, env.status(lost), "half a minute has not passed since it was sent")
-        clock.advance(31_000)
-        assertEquals(OutboxStatus.NotDelivered, env.status(lost))
-        assertTrue(env.discard(lost))
         open.close()
         assertTrue(rows.rows.isEmpty())
     }
 
     @Test
-    fun `a thread that may not be followed can be discarded from, and is asked for again now and then`() {
-        val id = lost()
-        connected()
-        assertFalse(env.discard(id))
-        repeat(10) {
-            sink.failed(StreamFailure.Refused("signed out", authorization = true))
-            clock.advance(60_000)
-        }
-        assertEquals(11, transport.threadRequests.size, "once a minute")
-        sink.failed(StreamFailure.Refused("signed out", authorization = true))
-        submit()
-        clock.advance(1_000)
-        assertEquals(11, transport.threadRequests.size, "not for the next message")
-        assertEquals(OutboxStatus.Unknown, env.status(id))
-        env.disconnected()
-        assertFalse(env.discard(id), "offline is not that")
-        connected()
-        assertEquals(12, transport.threadRequests.size, "the next connection may look")
-        sink.failed(StreamFailure.Refused("signed out", authorization = true))
-        assertTrue(env.commands(THREAD).first().let { it.canDiscard && it.mayHaveArrived })
-        assertTrue(env.discard(id))
-    }
-
-    @Test
-    fun `a thread that fails again and again is asked for once a minute`() {
-        val id = lost()
-        connected()
-        repeat(40) { sink.failed(StreamFailure.Defect); clock.advance(1_000) }
-        assertTrue(env.commands(THREAD).single().canDiscard, "40 s of failures")
-        val asked = transport.threadRequests.size
-        repeat(600) { sink.failed(StreamFailure.Defect); clock.advance(1_000) }
-        assertTrue(transport.threadRequests.size - asked in 8..12, "${transport.threadRequests.size - asked} in ten minutes")
-        assertTrue(env.discard(id))
-        val last = transport.threadRequests.size
-        clock.advance(600_000)
-        assertEquals(last, transport.threadRequests.size)
-    }
-
-    @Test
-    fun `a command that makes its thread goes again when the thread is not there`() {
-        connected()
-        val id = submit(Effect.Receipt, isUrgent = false)
-        env.disconnected()
-        http.thread = ThreadLoad.Missing
-        connected()
-        sink.failed(StreamFailure.Refused("Thread was not found"))
-        assertEquals(listOf(id, id), sent.map { it.commandId })
-        val message = submit()
-        env.reply(id, OutboxReply.Accepted(5))
-        assertTrue(env.isConfirmed(id))
-        assertEquals(message, sent.last().commandId)
-        env.reply(message, OutboxReply.Accepted(6))
-        assertEquals(OutboxStatus.Acked, env.status(message), "the thread is there now, so its message will be")
-    }
-
-    @Test
-    fun `making a thread waits for a day, Stop for two minutes`() {
+    fun `making a thread waits as long as it takes, Stop for two minutes`() {
         val create = submit(Effect.Receipt, isUrgent = false)
         val stop = submit(Effect.Receipt)
         clock.advance(130_000)
         assertEquals(listOf(OutboxStatus.Queued, OutboxStatus.NotSent), listOf(create, stop).map(env::status))
         clock.advance(25 * 3_600_000L)
-        assertEquals(OutboxStatus.NotSent, env.status(create))
         env.retry(stop)
-        env.retry(create)
         assertEquals(listOf(OutboxStatus.Queued, OutboxStatus.NotSent), listOf(create, stop).map(env::status))
-    }
-
-    @Test
-    fun `an acknowledged message keeps its thread open for two minutes and no longer`() {
-        val id = lost()
-        connected()
-        sink.send(snapshot(), SYNCHRONIZED)
-        env.reply(id, OutboxReply.Accepted(9_000))
-        val before = transport.cancelled
-        clock.advance(100_000)
-        assertEquals(before, transport.cancelled)
-        clock.advance(30_000)
-        assertEquals(before + 1, transport.cancelled)
-        assertEquals(OutboxStatus.Acked, env.status(id))
-        clock.advance(25 * 3_600_000L)
-        assertNull(env.status(id), "and itself for a day")
-        assertTrue(clock.isIdle)
     }
 
     @Test
@@ -220,25 +118,6 @@ class EnvironmentThreadsTest {
     }
 
     @Test
-    fun `a retry without a connection is over after two minutes, without one`() {
-        val id = lost()
-        connected()
-        sink.send(snapshot(), SYNCHRONIZED)
-        env.disconnected()
-        clock.advance(130_000)
-        connected()
-        sink.send(SYNCHRONIZED)
-        clock.advance(30_001)
-        assertEquals(OutboxStatus.NotDelivered, env.status(id))
-        env.disconnected()
-        env.retry(id)
-        assertEquals(OutboxStatus.Unknown, env.status(id))
-        clock.advance(121_000)
-        assertEquals(OutboxStatus.NotDelivered, env.status(id))
-        assertTrue(clock.isIdle)
-    }
-
-    @Test
     fun `an end that could not be stored is stored later`() {
         connected()
         val id = submit()
@@ -249,22 +128,8 @@ class EnvironmentThreadsTest {
         rows.isFull = false
         clock.advance(3_000)
         assertTrue("Rejected" in rows.rows.getValue(id).state)
-        sink.send(snapshot(), SYNCHRONIZED)
         clock.advance(20_000)
         assertTrue(clock.isIdle)
-    }
-
-    @Test
-    fun `a new command and the mark of the one it overtakes are one write`() {
-        val id = lost()
-        val before = rows.rows.getValue(id)
-        rows.refuses = { it.command.commandId != id }
-        assertThrows(IllegalStateException::class.java) { submit() }
-        assertEquals(mapOf(id to before), rows.rows)
-        rows.refuses = { false }
-        submit()
-        assertEquals(2, rows.rows.size)
-        assertTrue(rows.rows.getValue(id) != before)
     }
 
     @Test
@@ -400,8 +265,6 @@ class EnvironmentThreadsTest {
         sink.send(snapshot(), SYNCHRONIZED)
         val id = submit()
         connected()
-        assertEquals(OutboxStatus.Unknown, env.status(id))
-        sink.send(SYNCHRONIZED)
-        assertEquals(2, sent.size)
+        assertEquals(listOf(id, id), sent.map { it.commandId })
     }
 }

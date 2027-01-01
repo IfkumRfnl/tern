@@ -1,6 +1,5 @@
 package dev.terncode.sync.outbox
 
-import dev.terncode.sync.outbox.OutboxEntry.Companion.MAX_SENDS
 import dev.terncode.sync.outbox.OutboxEntry.Companion.WINDOW
 import dev.terncode.sync.outbox.OutboxStatus.Acked
 import dev.terncode.sync.outbox.OutboxStatus.InFlight
@@ -13,7 +12,7 @@ import dev.terncode.sync.outbox.OutboxStatus.Unknown
  * The user's commands on their way to one environment (PLAN.md 4.3 "Uncertain mutations", docs/decisions/006, 008 and 011).
  * A state machine: it is told what happens and reacts, on the sync thread, before the call returns. A command is in the
  * store before it is sent and stays there until its effect was seen or the user took it back. [submit], [retry],
- * [sendAgain] and [discard] throw what the store throws, and then nothing has changed; nothing else throws. What could go
+ * and [discard] throw what the store throws, and then nothing has changed; nothing else throws. What could go
  * wrong and what stops it: core/sync/THREATS.md.
  */
 class Outbox(private val ports: OutboxPorts) {
@@ -69,7 +68,7 @@ class Outbox(private val ports: OutboxPorts) {
         entry.place = book.nextPlace()
         entry.seenPending = ends.isPending(entry, lane)
         // In one step with the new one: neither may be there without the other.
-        book.add(entry, lane.entries.filter { it.status == Unknown && !it.overtaken }.map { it.with { overtaken = true; isTapped = false } })
+        book.add(entry, lane.entries.filter { it.isUrgent && it.status == Unknown && !it.overtaken }.map { it.with { overtaken = true } })
         pump.pump(lane)
         id
     }
@@ -90,6 +89,8 @@ class Outbox(private val ports: OutboxPorts) {
                 firstSentAt = 0
                 firstElapsed = OutboxEntry.NEVER
                 overtaken = false
+                refusals = 0
+                endPause()
             },
         ) else if (entry.status == NotSent && !entry.isUrgent) book.store(
             entry.with {
@@ -103,27 +104,8 @@ class Outbox(private val ports: OutboxPorts) {
     }
 
     /**
-     * The user chose "Send the same message again" on one that may have arrived, also if something else was sent since: the
-     * identical command goes out once more, after a look-up, within two minutes or not at all. Nothing for any other.
-     */
-    fun sendAgain(commandId: String) = act {
-        val entry = book[commandId]?.takeIf { it.status == Unknown && !it.isRetryWaiting } ?: return@act
-        val now = ports.now
-        book.store(
-            entry.with {
-                isTapped = true
-                retriedAt = maxOf(now.wall, 1)
-                retriedElapsed = now.elapsed
-                sends = MAX_SENDS - 1
-                overtaken = false
-            },
-        )
-        pump.pump(lane(entry))
-    }
-
-    /**
-     * The user takes back a command, to edit or to drop it. False: it is on its way, or may have arrived and can still be
-     * looked up. Where [OutboxItem.mayHaveArrived], the user must be told before.
+     * The user takes back a command, to edit or to drop it. False: it is on its way, or it is urgent, may have arrived and
+     * can still be looked up. Where [OutboxItem.mayHaveArrived], the user must be told before.
      */
     fun discard(commandId: String): Boolean = act {
         val entry = book[commandId] ?: return@act false
@@ -217,24 +199,6 @@ class Outbox(private val ports: OutboxPorts) {
         pump.pump(lane)
     }
 
-    /** A page of the history of [threadId] could not be had, or could again ([isWell]). Its stream goes on. */
-    fun historyCame(threadId: String, isWell: Boolean) = act {
-        val lane = book.laneOrNull(threadId) ?: return@act
-        book.changeLane(lane) { if (isWell) pageCame() else pageFailed(ports.elapsedMillis()) }
-        pump.pump(lane)
-    }
-
-    /**
-     * Older pages of [threadId] would tell nothing more on this connection: there are none, or enough were read. What was
-     * refused can be let go then, with a warning; what is uncertain stays so.
-     */
-    internal fun nothingMore(threadId: String) = act {
-        val lane = book.laneOrNull(threadId) ?: return@act
-        book.changeLane(lane) { isExhausted = true }
-    }
-
-    internal fun isExhausted(threadId: String): Boolean = book.laneOrNull(threadId)?.isExhausted != false
-
     /** The stream of [threadId] is not caught up any more, or nobody follows it. */
     fun unsynchronized(threadId: String) = act {
         val lane = book.laneOrNull(threadId) ?: return@act
@@ -247,7 +211,7 @@ class Outbox(private val ports: OutboxPorts) {
         val entry = book[commandId]
         if (entry == null) ends.repliedLate(commandId, reply)
         else if (entry.everSent) {
-            ends.replied(entry, lane(entry), reply, pump.connection)
+            ends.replied(entry, lane(entry), reply, pump.connection, ports.now)
             pump.pump(lane(entry))
         }
     }
@@ -295,22 +259,13 @@ class Outbox(private val ports: OutboxPorts) {
         val now = ports.now
         return lane.entries.any {
             when (it.status) {
-                Queued -> lane.mustLook && !lane.cannotLook
+                Queued -> it.isUrgent && lane.mustLook && !lane.cannotLook
                 // Also where it cannot be looked up: now and then it is tried (docs/decisions/011.3).
-                Unknown -> true
+                Unknown -> it.isUrgent
                 InFlight -> !lane.cannotLook
                 Acked -> !lane.cannotLook && it.sentAge(now) <= WINDOW
                 else -> it.isUncertain && !lane.cannotLook && pump.isConnected
             }
         }
-    }
-
-    /** Threads for which a message waits that was never sent. */
-    internal fun unsent(): Set<String> = book.all.filter { it.status == Queued && it.effect == Effect.Message }.mapTo(LinkedHashSet()) { it.command.threadId }
-
-    /** Whether older pages of [threadId] would tell something: it was looked for in what is shown, and that proves nothing. */
-    fun wantsHistory(threadId: String): Boolean {
-        val lane = book.laneOrNull(threadId) ?: return false
-        return lane.facts != null && lane.entries.any { it.effect == Effect.Message && it.isUncertain && !it.isProvenAbsent && pump.isLookedUp(it, lane) }
     }
 }

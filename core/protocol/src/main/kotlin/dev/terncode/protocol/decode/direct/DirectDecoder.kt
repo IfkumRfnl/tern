@@ -6,6 +6,7 @@ import dev.terncode.protocol.json.JsonScanException
 import dev.terncode.protocol.model.AppThread
 import dev.terncode.protocol.model.EventPayload
 import dev.terncode.protocol.model.HistoryPage
+import dev.terncode.protocol.model.Message
 import dev.terncode.protocol.model.RawJson
 import dev.terncode.protocol.model.ShellSnapshot
 import dev.terncode.protocol.model.ShellStreamItem
@@ -50,6 +51,7 @@ object DirectDecoder {
         val r = JsonReader(text, idTable(text))
         var items: List<TimelineRow> = emptyList()
         var subagents: List<Subagent> = emptyList()
+        var messages: List<Message> = emptyList()
         var cursor: String? = null
         var more = false
         var detached = false
@@ -58,6 +60,7 @@ object DirectDecoder {
             when (it) {
                 Keys.ITEMS -> items = r.list { ItemReader.row(r) }.filterNotNull()
                 Keys.SUBAGENTS -> subagents = r.list { RecordReader.subagent(r) }
+                Keys.MESSAGES -> messages = r.list { RecordReader.message(r) }
                 Keys.NEXT_CURSOR -> cursor = r.stringOrNull()
                 Keys.HAS_MORE_HISTORY -> more = r.boolean()
                 Keys.DETACHED -> detached = r.boolean()
@@ -66,7 +69,7 @@ object DirectDecoder {
             }
         }
         r.end()
-        HistoryPage(items, cursor, more, subagents, detached, earlier, text.length)
+        HistoryPage(items, cursor, more, subagents, messages, detached, earlier, text.length)
     }
 
     /** One item, as `orchestration.getTurnItem` returns it. Null for a type this client does not know. */
@@ -186,6 +189,7 @@ private class EventReader(private val r: JsonReader) {
     private var type = ""
     private var threadId = ""
     private var occurredAt = ""
+    private var cleanup = false
     private var payload: EventPayload? = null
     private var seen = false
 
@@ -199,7 +203,7 @@ private class EventReader(private val r: JsonReader) {
         }
         r.end()
         if (sequence < 0 || !seen) r.fail("an event without its sequence or content")
-        return ThreadStreamItem.Event(sequence, type, payload ?: missing(), threadId, occurredAt)
+        return ThreadStreamItem.Event(sequence, type, payload ?: missing(), threadId, occurredAt, cleanup)
     }
 
     /** A known event must come whole; an unknown one may have anything, or nothing. */
@@ -213,6 +217,7 @@ private class EventReader(private val r: JsonReader) {
             when (it) {
                 Keys.THREAD_ID -> threadId = r.text()
                 Keys.OCCURRED_AT -> occurredAt = r.text()
+                Keys.CLEANUP -> cleanup = r.boolean()
                 Keys.PAYLOAD -> payload = payload()
                 else -> r.skip()
             }

@@ -23,7 +23,9 @@ internal class ThirdRules(private val world: OutboxWorld) {
         track.isUnseen = false
         track.absentOnConnection = -1
         track.threw = true
-        val isFinal = reply.kind == Refusal.PreviouslyRejected || reply.kind == Refusal.BeforeAnything && track.sends == 1
+        // A message that is refused each time was not done, or the server would have a receipt of it.
+        val isNo = ++track.refusals >= MAX_SENDS && !world.rules.isUrgent(commandId)
+        val isFinal = isNo || reply.kind == Refusal.PreviouslyRejected || reply.kind == Refusal.BeforeAnything && track.sends == 1
         if (isFinal) track.wasRejected = true
         // After a crash the outbox may count a send that never happened, after a tap it may count on the next one: then it is a repeat.
         track.answered = isFinal && world.crashes == 0 && (track.retries == 0 || reply.kind == Refusal.PreviouslyRejected)
@@ -51,9 +53,6 @@ internal class ThirdRules(private val world: OutboxWorld) {
         return track.overtaken || track.isPassable || track.sinceRetry >= MAX_SENDS || world.now - maxOf(if (world.crashes > 0) track.wantedAt else track.firstSentAt, track.retriedAt) > WINDOW
     }
 
-    /** The user asked for the identical command, and the thread cannot be looked up. */
-    fun needsNoLookUp(track: Track) = world.third && track.isTapped && world.threads.cannotBeLookedUp(track.threadId)
-
     /** 011.1 and 011.2: what was sent is taken back only when it is known that it did not arrive. */
     fun checkDiscard(commandId: String, track: Track, before: Status?) {
         if (track.sends == 0 || before == Status.AnsweredElsewhere || before == Status.Unreadable || track.isKnownAbsent) return
@@ -72,13 +71,11 @@ internal class ThirdRules(private val world: OutboxWorld) {
         if (isVisible) world.fail("$commandId is called rejected, and it is in its thread (011.2)")
     }
 
-    /** Where a message that the client cannot see may stay. */
+    /** What was acknowledged and cannot be seen. */
     fun mayStayOpen(commandId: String, track: Track, status: Status?): Boolean {
         if (!world.third || world.submitted[commandId] !is SendMessage) return false
         val shown = world.shown[track.threadId] ?: return false
         if (world.rules.effectIn(commandId, shown)) return false
-        // After a crash the outbox may count a send that never happened, and its window must reach further.
-        val isProven = track.isKnownAbsent && track.provenOn == world.connection && (world.crashes == 0 || shown.isComplete)
-        return status == Status.Unknown && !isProven || status == Status.Acked && !shown.isComplete
+        return status == Status.Acked && !shown.isComplete
     }
 }

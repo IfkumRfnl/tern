@@ -33,8 +33,6 @@ import dev.terncode.feature.composer.model.answerable
 import dev.terncode.feature.composer.model.ThreadReach
 import dev.terncode.feature.composer.model.answerNotice
 import dev.terncode.feature.composer.model.canDismiss
-import dev.terncode.feature.composer.model.hasNoWords
-import dev.terncode.feature.composer.model.moreOptions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -91,11 +89,7 @@ class RequestControl(internal val composer: ComposerControl) {
     }
 
     /** Whether it was handed over. */
-    fun decide(r: ApprovalRequest, decision: Decision, feedback: String? = null): Boolean {
-        // Nothing was read, so nothing can be allowed.
-        if (hasNoWords(r) && decision != Decision.Decline && decision != Decision.Cancel) return false
-        return answer(r, RequestAnswer.Decided(decision, feedback))
-    }
+    fun decide(r: ApprovalRequest, decision: Decision, feedback: String? = null): Boolean = answer(r, RequestAnswer.Decided(decision, feedback))
 
     /** [key]: whose words are offered again. */
     private fun write(key: String, label: String, initial: String, give: (String) -> Boolean) {
@@ -112,15 +106,15 @@ class RequestControl(internal val composer: ComposerControl) {
         if (canDismiss(r)) answer(r, RequestAnswer.Dismissed)
     }
 
-    internal fun more(r: ApprovalRequest, whole: Boolean, at: Rect) {
-        val isOpen = answerable(r) && notice(r) == null
-        val items = if (!isOpen) emptyList() else moreOptions(r, whole && !hasNoWords(r)).map { o ->
-            MenuItem.Action(o.label, Icons.Check, o.warning) { decide(r, o.decision) }
-        }
+    /** What the card has no button for. */
+    internal fun more(r: ApprovalRequest, at: Rect) {
         val copy = MenuItem.Action(if (r.kind == ApprovalKind.Command) "Copy command" else "Copy", Icons.Copy) { composer.host.copy(r.copyText()) }
+        val changes = MenuItem.Action("See changes", Icons.ChevronRight) { composer.host.openChanges(r) }
         val why = MenuItem.Action("Deny and say why", Icons.Thought) { sayWhy(r) }
-        val answers = if (isOpen) listOf(why) else emptyList()
-        composer.overlays.openMenu(at, items + copy + answers, MenuPlace(MenuAlign.End, up = true))
+        val items = listOfNotNull(
+            copy.takeIf { r.copyText().isNotEmpty() }, changes.takeIf { r.kind == ApprovalKind.FileChange }, why.takeIf { answerable(r) && notice(r) == null },
+        )
+        if (items.isNotEmpty()) composer.overlays.openMenu(at, items, MenuPlace(MenuAlign.End, up = true))
     }
 
     private fun ApprovalRequest.copyText() = if (kind == ApprovalKind.FileChange) files.joinToString("\n") { it.path } else text

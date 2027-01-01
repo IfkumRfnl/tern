@@ -3,11 +3,9 @@ package dev.terncode.testing.outbox
 import dev.terncode.testing.outbox.Fate.AnswerLost
 import dev.terncode.testing.outbox.Fate.Hangs
 import dev.terncode.testing.outbox.Fate.NeverArrives
-import dev.terncode.testing.outbox.Fate.ThrowsArrived
 import dev.terncode.testing.outbox.Fate.ThrowsSocketStays
 import dev.terncode.testing.outbox.Fate.ThrowsUnsent
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -20,18 +18,6 @@ abstract class OutboxErrorSuite(private val factory: OutboxFactory) {
     private val storeIsWell: (Int) -> Boolean = { false }
 
     // The transport
-
-    @Test
-    fun `a transport that throws after the row is stored leaves the command uncertain`() {
-        for ((fate, sends) in mapOf(ThrowsUnsent to 2, ThrowsArrived to 1)) {
-            val world = world(fate).apply { online() }
-            val id = world.send("hello")
-            assertEquals(Status.Unknown, world.outbox.status(id), "$fate")
-            world.runClean(THREADS)
-            assertEquals(sends, world.sends(id).size, "$fate")
-            assertEquals(1, world.server.runs.size, "$fate")
-        }
-    }
 
     @Test
     fun `a transport that throws on a socket that seems to live on leads to a look-up all the same`() {
@@ -53,16 +39,6 @@ abstract class OutboxErrorSuite(private val factory: OutboxFactory) {
         assertEquals(2, world.server.runs.size)
     }
 
-    @Test
-    fun `three sends that throw are three sends`() {
-        val world = world(ThrowsUnsent, ThrowsUnsent, ThrowsUnsent).apply { online() }
-        val id = world.send("hello")
-        repeat(10) { world.online(); world.advance(2_000) }
-        world.waitForTheEnd()
-        assertEquals(3, world.sends(id).size)
-        assertEquals(Status.NotDelivered, world.outbox.status(id))
-    }
-
     // The store
 
     @Test
@@ -76,19 +52,6 @@ abstract class OutboxErrorSuite(private val factory: OutboxFactory) {
         val id = world.send("hello")
         world.runClean(THREADS)
         assertEquals(listOf(id), world.server.runs.map { it.commandId })
-    }
-
-    @Test
-    fun `a submit that cannot be stored overtakes nothing, at whichever write it fails`() {
-        for (at in 0..3) {
-            val world = world(NeverArrives).apply { online() }
-            val first = world.send("first")
-            val calls = world.disk.calls
-            world.disk.fails = { it == calls + at }
-            val second = world.submit(SendMessage(A, "second"))
-            world.runClean(THREADS)
-            assertEquals(if (second == null) 2 else 1, world.sends(first).size, "write $at failed, the second is $second")
-        }
     }
 
     @Test
@@ -162,23 +125,6 @@ abstract class OutboxErrorSuite(private val factory: OutboxFactory) {
         assertEquals(Status.Rejected, world.outbox.status(bad))
     }
 
-    @Test
-    fun `discard and retry that cannot be stored change nothing`() {
-        val world = world(NeverArrives).apply { online() }
-        val id = world.send("hello")
-        world.offline(130)
-        world.online()
-        world.settled()
-        assertEquals(Status.NotDelivered, world.outbox.status(id))
-        world.disk.fails = storeIsFull
-        assertEquals(false, world.discard(id))
-        world.retry(id)
-        assertEquals(2, world.refusals)
-        assertEquals(Status.NotDelivered, world.outbox.status(id))
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(id).size)
-    }
-
     // The listener
 
     @Test
@@ -222,45 +168,6 @@ abstract class OutboxErrorSuite(private val factory: OutboxFactory) {
     }
 
     @Test
-    fun `a late success is a receipt, so nothing goes again`() {
-        val world = world(AnswerLost).apply { online() }
-        val id = world.send("hello")
-        world.connect()
-        world.answerLate()
-        assertEquals(Status.Acked, world.outbox.status(id))
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(id).size)
-    }
-
-    @Test
-    fun `a late success takes back not delivered`() {
-        val world = world(Hangs).apply { online() }
-        val id = world.send("hello")
-        world.disconnect()
-        world.offline(130)
-        world.online()
-        world.settled()
-        assertEquals(Status.NotDelivered, world.outbox.status(id))
-        world.reply(id, world.server.handle(world.sends(id).single().command))
-        assertNotEquals(Status.NotDelivered, world.outbox.status(id))
-        world.retry(id)
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(id).size)
-    }
-
-    @Test
-    fun `a late refusal is a refusal`() {
-        val world = world(AnswerLost).apply { online() }
-        world.server.refuse += "bad"
-        val id = world.send("bad")
-        world.connect()
-        world.answerLate()
-        assertEquals(Status.Rejected, world.outbox.status(id))
-        world.runClean(THREADS)
-        assertEquals(1, world.sends(id).size)
-    }
-
-    @Test
     fun `the reply of the first send may come while the second is under way, and then the second's`() {
         val world = world(Hangs, Hangs).apply { online() }
         val id = world.send("hello")
@@ -270,19 +177,5 @@ abstract class OutboxErrorSuite(private val factory: OutboxFactory) {
         repeat(2) { world.reply(id, world.server.handle(command)) }
         world.runClean(THREADS)
         assertEquals(1, world.server.runs.size)
-    }
-
-    @Test
-    fun `a late reply to what was taken back or never known is nothing`() {
-        val world = world(NeverArrives).apply { online() }
-        val id = world.send("hello")
-        world.offline(130)
-        world.online()
-        world.settled()
-        assertTrue(world.discard(id))
-        world.reply(id, Reply.Refused("too late"))
-        world.reply("cmd-nobody", Reply.Accepted(7))
-        assertTrue(world.outbox.commands().isEmpty())
-        world.runClean(THREADS)
     }
 }

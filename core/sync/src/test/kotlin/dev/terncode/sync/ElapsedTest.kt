@@ -44,8 +44,6 @@ class ElapsedTest {
         override fun hasMessage(messageId: String) = false
 
         override fun isPending(requestId: String) = requestId in pending
-
-        override fun showsAllSince(serverMillis: Long?) = true
     }
 
     private val jumps = listOf(-30 * DAY, -HOUR, -10_000L, 10_000L, HOUR, 30 * DAY)
@@ -78,20 +76,9 @@ class ElapsedTest {
     }
 
     @Test
-    fun `a message that was sent just now goes again whatever the clock says`() = each { jump ->
-        outbox.connected()
-        val id = submit()
-        outbox.disconnected()
-        set(jump)
-        pass(1_000)
-        lookUp()
-        assertEquals(listOf(id, id), sent, "$jump")
-    }
-
-    @Test
     fun `and not after two minutes`() = each { jump ->
         outbox.connected()
-        val id = submit()
+        val id = submit(Effect.Receipt)
         outbox.disconnected()
         set(jump)
         pass(121_000)
@@ -103,7 +90,7 @@ class ElapsedTest {
     @Test
     fun `nothing is not delivered before half a minute has passed`() = each { jump ->
         outbox.connected()
-        val id = submit()
+        val id = submit(Effect.Receipt)
         outbox.disconnected()
         pass(121_000)
         lookUp()
@@ -136,15 +123,6 @@ class ElapsedTest {
     }
 
     @Test
-    fun `a day is a day`() = each { jump ->
-        val id = submit()
-        set(jump)
-        assertEquals(OutboxStatus.Queued, outbox.status(id), "$jump")
-        pass(DAY + 1)
-        assertEquals(OutboxStatus.NotSent, outbox.status(id), "$jump")
-    }
-
-    @Test
     fun `the store is tried again after two seconds`() = each { jump ->
         outbox.connected()
         rows.refuses = { "InFlight" in it.state }
@@ -159,7 +137,7 @@ class ElapsedTest {
     @Test
     fun `a thread that cannot be looked up is waited for half a minute`() = each { jump ->
         outbox.connected()
-        val id = submit()
+        val id = submit(Effect.Receipt)
         outbox.disconnected()
         pass(121_000)
         outbox.connected()
@@ -185,7 +163,7 @@ class ElapsedTest {
     @Test
     fun `after a restart there is only the time of day`() {
         outbox.connected()
-        val id = submit()
+        val id = submit(Effect.Receipt)
         clock.isSetBy = 500_000
         outbox = start()
         lookUp()

@@ -16,12 +16,10 @@ import dev.terncode.feature.composer.model.OutgoingMessage
 import dev.terncode.feature.composer.model.QuestionAnswer
 import dev.terncode.feature.composer.model.QuestionsRequest
 import dev.terncode.feature.composer.model.RequestAnswer
-import dev.terncode.feature.composer.model.SendState
 import dev.terncode.feature.composer.newthread.NewThreadAction
 import dev.terncode.feature.composer.newthread.ProjectRef
 import dev.terncode.feature.inbox.model.Bucket
 import dev.terncode.feature.inbox.model.InboxAction
-import dev.terncode.feature.inbox.model.LineKind
 import dev.terncode.feature.inbox.model.RequestKind
 import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.feature.review.ChangesState
@@ -450,16 +448,13 @@ class SandboxTest {
         sandbox("start")
         rig.backend.foreground()
         rig.until("online", 90_000) { online(rig) }
-        // One that was on the wire when the server died, and was overtaken by the next: looked up, not there, and said so.
-        rig.until("the machine was asked", 60_000) { open.composer.state.value.outgoing.all { it.state == SendState.NotDelivered } }
-        val lost = open.composer.state.value.outgoing.map { it.id }
-        rig.onMain { lost.forEach { open.composer.dispatch(ComposerAction.Retry(it)) } }
-        rig.until("everything is in the thread", 60_000) { open.composer.state.value.outgoing.isEmpty() }
+        // Also the one that was on the wire when the server died: it goes again by itself.
+        rig.until("everything is in the thread", 120_000) { open.composer.state.value.outgoing.isEmpty() }
         // Queued runs have no row yet; the records of the messages are what counts.
         fun records(text: String) = open.view!!.messages.count { it.role == Role.User && text in it.text }
         for (n in 0 until KILLED) assertEquals(1, records("Kill $n. $tag"), "Kill $n")
         assertEquals(1, records("Offline $tag"))
-        note("server killed while sending, $tag: states meanwhile ${before.groupingBy { it }.eachCount()}; ${lost.size} not delivered and sent again by a tap, ${KILLED + 1} messages once each")
+        note("server killed while sending, $tag: states meanwhile ${before.groupingBy { it }.eachCount()}; ${KILLED + 1} messages once each")
         open.close()
     }
 
@@ -654,7 +649,7 @@ class SandboxTest {
         val model = rig.onMain { dev.terncode.feature.projects.Projects(rig.backend::allCalls, rig.backend.projectList, { said += it }, rig.mainContext) }
         val m = rig.backend.calls(reef.environmentId)
         val tag = System.currentTimeMillis() % 100000
-        val folder = File(File(checkNotNull(System.getProperty("tern.root"))), "sandbox/projects").path
+        val folder = File(reef.folder).parent
         val listing = kotlinx.coroutines.runBlocking { model.browse(m, folder) }
         assertTrue(listing.folders.any { it.first == "reef" }, listing.words)
         val missing = kotlinx.coroutines.runBlocking { model.browse(m, "$folder/none-$tag") }
@@ -737,7 +732,7 @@ class SandboxTest {
         rig.until("known", 20_000) { tasks.isKnown }
         rig.until("models", 20_000) { rig.backend.catalog(env).catalog.models.isNotEmpty() }
         val m = rig.backend.catalog(env).catalog.models.first()
-        val draft = dev.terncode.feature.tasks.TaskDraft(env, title = "Task $tag", prompt = "Do $tag [tern:stream bytes=100 delay=5]", projectId = row.project.id, model = dev.terncode.feature.tasks.TaskModel(m.key.instanceId, m.key.model, m.name, ""), schedule = dev.terncode.feature.tasks.Schedule.Daily("03:30", setOf(1, 3)))
+        val draft = dev.terncode.feature.tasks.TaskDraft(env, title = "Task $tag", prompt = "Do $tag [tern:stream bytes=100 delay=5]", projectId = row.project.id, work = dev.terncode.feature.tasks.WorkIn.Worktree("main"), model = dev.terncode.feature.tasks.TaskModel(m.key.instanceId, m.key.model, m.name, ""), schedule = dev.terncode.feature.tasks.Schedule.Daily("03:30", setOf(1, 3)))
         var made: dev.terncode.feature.tasks.Task? = null
         rig.onMain { tasks.save(draft) { made = it } }
         rig.until("made: $said", 20_000) { made != null && tasks.find(env, made!!.id) != null }
@@ -826,7 +821,6 @@ class SandboxTest {
         val rig = paired()
         val here = rig.backend.calls(rig.backend.inbox.state.value.environments.first().id)
         val other = kotlinx.serialization.json.Json.parseToJsonElement(sandbox("linkcode", "b").lines().first { it.startsWith("{") })
-        runBlocking { here.ask("server.updateSettings", buildJsonObject { put("patch", buildJsonObject { put("linkedEnvironmentsEnabled", true) }) }) }
         rig.until("links on", 20_000) { dev.terncode.feature.settings.linksOn(here) }
         fun links() = runBlocking { here.ask("peerLinks.list") }.value.list("links").filter { it.words("status") != "expired" }
         if (links().isEmpty()) runBlocking {
