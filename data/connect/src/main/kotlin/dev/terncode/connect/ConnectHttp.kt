@@ -9,6 +9,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
@@ -107,6 +109,22 @@ class ConnectHttp(
     /** A wait that a service named inside an answer. */
     fun hold(url: HttpUrl, seconds: Int) = holds.learn(url, 429, seconds.toString())
 
+    /** By origin, when it answered last: its connection is open still. */
+    private val answered = ConcurrentHashMap<String, Long>()
+
+    /**
+     * [url]'s host is about to be asked, once another has answered: its connection is opened meanwhile. Nothing of the
+     * user's is in what is sent, and whatever comes of it, the real request goes its own way.
+     */
+    fun openAhead(url: HttpUrl) {
+        val isOpen = answered[url.origin()]?.let { System.nanoTime() - it < STAYS_OPEN } == true
+        if (isOpen || holds.left(url) != null) return
+        client.newCall(Request.Builder().url(url).head().build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = Unit
+            override fun onResponse(call: Call, response: Response) = response.close()
+        })
+    }
+
     fun send(step: String, request: Request): Reply {
         holds.left(request.url)?.let { throw ConnectFailure(step, null, ConnectFailure.WAIT_FIRST, retryAfterSeconds = it) }
         val started = System.nanoTime()
@@ -122,6 +140,7 @@ class ConnectHttp(
         } catch (e: IOException) {
             throw ConnectFailure.network(step, e)
         }
+        answered[request.url.origin()] = System.nanoTime()
         onTiming(step, reply.status, reply.ms)
         reply.clockMoved = clock.learn(request.url, reply.header("date"))
         holds.learn(request.url, reply.status, reply.header("retry-after"))
@@ -130,7 +149,10 @@ class ConnectHttp(
     }
 
     /** Connections of the old network are not worth a try. */
-    fun networkChanged() = client.connectionPool.evictAll()
+    fun networkChanged() {
+        answered.clear()
+        client.connectionPool.evictAll()
+    }
 
     fun close() {
         client.dispatcher.executorService.shutdown()
@@ -139,5 +161,10 @@ class ConnectHttp(
 
     private class HostRefused : IOException()
 
-    private companion object { const val MAX_BODY = 1L * 1024 * 1024 }
+    private companion object {
+        const val MAX_BODY = 1L * 1024 * 1024
+
+        /** OkHttp closes one that was idle for five minutes. */
+        const val STAYS_OPEN = 240_000_000_000L
+    }
 }

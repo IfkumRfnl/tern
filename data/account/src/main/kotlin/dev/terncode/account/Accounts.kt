@@ -12,7 +12,7 @@ import java.io.IOException
  * [IOException].
  */
 interface AccountVault {
-    /** Null for nothing. Keys: `device`, `client`, `session`, `email` and `machine:<environmentId>`. */
+    /** Null for nothing. Keys: `device`, `client`, `session`, `email`, `relay` and `machine:<environmentId>`. */
     fun read(accountId: String, key: String): Secret?
 
     fun write(accountId: String, key: String, value: Secret?)
@@ -35,6 +35,8 @@ class AccountPorts(
     val newId: () -> String,
     /** How long T3 Connect may say nothing before the machine itself is asked for the next token. */
     internal val relayPatienceMillis: Long = 5_000,
+    /** The relay's connection is opened while the sign-in service is still asked. */
+    internal val opensAhead: Boolean = true,
 ) {
     private val live = LinkedHashMap<String, T3Account>()
 
@@ -50,6 +52,7 @@ internal object Keys {
     const val CLIENT = "client"
     const val SESSION = "session"
     const val EMAIL = "email"
+    const val RELAY = "relay"
 
     fun machine(environmentId: String) = "machine:$environmentId"
 }

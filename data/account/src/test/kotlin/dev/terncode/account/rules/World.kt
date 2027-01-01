@@ -96,7 +96,7 @@ class Process(world: World, val vault: FakeVault) {
     val policy = HostPolicy(true).apply { allow(world.config.clerkUrl); allow(world.config.relayUrl) }
     private val clock = ServerClock()
     val http = ConnectHttp(world.identity, policy, clock, RetryHolds({ world.millis }, world.holds), world.heard::add)
-    val ports = AccountPorts(world.config, http, DpopProofs(world.key, clock), vault, "device-install-1", { world.millis }, { "acc-${world.ids.incrementAndGet()}" }, relayPatienceMillis = 400)
+    val ports = AccountPorts(world.config, http, DpopProofs(world.key, clock), vault, "device-install-1", { world.millis }, { "acc-${world.ids.incrementAndGet()}" }, relayPatienceMillis = 400, opensAhead = world.opensAhead)
     val accounts = Accounts(ports)
 }
 
@@ -115,6 +115,9 @@ class World : AutoCloseable {
     /** Every secret the HTTP layer marked. */
     val heard = CopyOnWriteArrayList<Secret>()
     @Volatile var millis = System.currentTimeMillis()
+
+    /** A request that nobody waits for would come at any time among those that are counted. */
+    var opensAhead = false
     val servers: List<MiniServer> get() = listOf(clerk, relay, machine, second)
 
     fun start(vault: FakeVault = FakeVault(disk)) = Process(this, vault)

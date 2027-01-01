@@ -277,13 +277,14 @@ class T3ConnectTest {
         run.now { add(machine.id) }
         val first = checkNotNull(run.token())
         assertEquals(first.secret, run.token()?.secret)
-        val (millis, work) = later.single()
+        val (millis, work) = later.first()
         assertTrue(millis in 54 * 60_000L..56 * 60_000L, "$millis")
-        work()
-        assertEquals(1, later.size, "it was good still: nothing new was asked for")
+        assertTrue(later.last().first in 29 * 60_000L..31 * 60_000L, "and ahead of it halfway")
+        later.toList().forEach { it.second() }
+        assertEquals(2, later.size, "it was good still: nothing new was asked for")
         run.connect.refused(run.source, machine.id, first)
         work()
-        assertEquals(2, later.size, "a new one, and the next time after it")
+        assertEquals(4, later.size, "a new one, and the next times after it")
         assertTrue(run.token()?.secret != first.secret)
         val asked = relay.seen.size
         run.now { signOut() }

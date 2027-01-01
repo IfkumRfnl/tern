@@ -14,7 +14,7 @@ class S3Spike(private val session: SpikeSession, private val chosen: Int?) {
     private val terminal = session.terminal
     private val prompts = session.prompts
     private val config = session.world.config
-    private val relay by lazy { RelayClient(session.http, config, session.proofs, session.world.now) }
+    private val relay by lazy { RelayClient(session.http, config, session.proofs, nowMillis = session.world.now) }
     private val clerk by lazy {
         ClerkClient(session.http, config, session.stored("device token"), { session.stored(CLIENT)?.reveal() }, { session.keep(CLIENT, Secret(it)) }) { session.keep("device token", it) }
     }

@@ -23,14 +23,33 @@ class RelayMachines(val usable: List<RelayMachine>, val unusable: Int)
 
 class RelayToken(val token: Secret, val scopes: List<String>, val expiresInSeconds: Long, val expiresAtMillis: Long)
 
+/** Where the relay's token outlives the process: encrypted, and useless without the key it is bound to. */
+interface RelayTokenStore {
+    fun load(): RelayToken?
+
+    fun save(token: RelayToken)
+}
+
 class RelayClient(
     private val http: ConnectHttp,
     private val config: ConnectConfig,
     private val proofs: DpopProofs,
+    private val store: RelayTokenStore? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     @Volatile
     private var cached: RelayToken? = null
+    private var isLoaded = false
+
+    /** The one there is, also of an earlier run of the app. */
+    @Synchronized
+    private fun known(): RelayToken? {
+        if (!isLoaded) {
+            isLoaded = true
+            if (cached == null) cached = store?.load()
+        }
+        return cached
+    }
 
     /** One for everybody who asks while it is good. [not]: the relay no longer takes that one. */
     @Synchronized
@@ -73,7 +92,10 @@ class RelayClient(
         if (granted.toSet() != SCOPES.toSet()) throw ConnectFailure(step, reply.status, "unexpected_answer", "scope")
         val lifetime = json.number("expires_in")?.takeIf { it > 0 } ?: throw ConnectFailure(step, reply.status, "unexpected_answer", "expires_in")
         val token = http.secret(json.string("access_token") ?: throw ConnectFailure(step, reply.status, "unexpected_answer", "access_token"))
-        return RelayToken(token, granted.map(SafeName::scope), lifetime, nowMillis() + lifetime * 1000).also { cached = it }
+        return RelayToken(token, granted.map(SafeName::scope), lifetime, nowMillis() + lifetime * 1000).also {
+            cached = it
+            store?.save(it)
+        }
     }
 
     /**
@@ -81,7 +103,7 @@ class RelayClient(
      * accepts is dropped and exchanged anew, once.
      */
     fun connect(machine: RelayMachine, deviceId: String, sessionToken: () -> Secret): MachineGrant {
-        val known = cached
+        val known = known()
         val used = current(null, sessionToken)
         val first = connectOnce(machine, deviceId, used)
         // One that was just issued is not asked for again.

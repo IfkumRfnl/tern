@@ -1,6 +1,7 @@
 package dev.terncode.live
 
 import dev.terncode.account.Accounts
+import dev.terncode.account.MachineAccess
 import dev.terncode.account.SignOut
 import dev.terncode.account.T3Account
 import dev.terncode.connect.ConnectFailure
@@ -55,10 +56,14 @@ internal class T3Connect(private val ports: ConnectPorts) : ConnectAccess {
             move(environmentId, route, access.base)
             throw ConnectFailure("connect", null, "moved")
         }
+        val left = access.expiresAtMillis - System.currentTimeMillis()
         if (renewals.put("$route $environmentId", access.expiresAtMillis) != access.expiresAtMillis) {
             // A machine ends the connection with its token's hour: the next token is there by then.
-            ports.whileOpen(maxOf(0, access.expiresAtMillis - System.currentTimeMillis()) + 1_000) { renew(route, environmentId, home) }
+            ports.whileOpen(maxOf(0, left) + 1_000) { renew(route, environmentId, home) }
+            if (left > MachineAccess.AHEAD) ports.whileOpen(left - MachineAccess.AHEAD) { renewAhead(route, environmentId, home) }
         }
+        // The app was closed when that was due, or it failed.
+        if (left <= MachineAccess.AHEAD && isDue("$route $environmentId")) ports.whileOpen(SOON) { renewAhead(route, environmentId, home) }
         return ConnectToken(access.token, access.expiresAtMillis)
     }
 
@@ -77,8 +82,32 @@ internal class T3Connect(private val ports: ConnectPorts) : ConnectAccess {
     /** By route and machine, until when the token is used. */
     private val renewals = ConcurrentHashMap<String, Long>()
 
+    private val triedAhead = ConcurrentHashMap<String, Long>()
+
+    /** Every request asks: the next token is not tried for at each. */
+    private fun isDue(key: String): Boolean {
+        val now = System.currentTimeMillis()
+        val before = triedAhead[key]
+        if (before != null && now - before in 0..TRY_AHEAD) return false
+        return if (before == null) triedAhead.putIfAbsent(key, now) == null else triedAhead.replace(key, before, now)
+    }
+
+    /** A token is renewed halfway through its hour, so that whoever opens the app again soon finds one that is good. */
+    private fun renewAhead(route: String, environmentId: String, base: HttpUrl) {
+        if (!isOn(route, environmentId)) return
+        try {
+            accountOf(route)?.renewAhead(RelayMachine(environmentId, "", "", base))
+        } catch (_: ConnectFailure) {
+            return
+        }
+        renew(route, environmentId, base)
+    }
+
+    private fun isOn(route: String, environmentId: String) =
+        ports.user().environments().any { it.id == environmentId && it.isEnabled && routes(it).any { r -> r.source == route } }
+
     private fun renew(route: String, environmentId: String, base: HttpUrl) {
-        if (ports.user().environments().none { it.id == environmentId && it.isEnabled && routes(it).any { r -> r.source == route } }) return
+        if (!isOn(route, environmentId)) return
         try {
             token(route, environmentId, base, { false }) { null }
         } catch (_: ConnectFailure) {
@@ -203,6 +232,10 @@ internal class T3Connect(private val ports: ConnectPorts) : ConnectAccess {
 
     companion object {
         private const val LOOK_AGAIN = 300_000L
+        private const val TRY_AHEAD = 300_000L
+
+        /** Out of the way of a start. */
+        private const val SOON = 10_000L
         private const val LOOK_SOON = 30_000L
 
         /**

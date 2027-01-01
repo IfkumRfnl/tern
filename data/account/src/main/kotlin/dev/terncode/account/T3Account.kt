@@ -9,6 +9,8 @@ import dev.terncode.connect.MachineToken
 import dev.terncode.connect.ProvenMachine
 import dev.terncode.connect.RelayClient
 import dev.terncode.connect.RelayMachine
+import dev.terncode.connect.RelayToken
+import dev.terncode.connect.RelayTokenStore
 import dev.terncode.connect.Secret
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -23,6 +25,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /** A machine's token of this account, where it is good, and until when it is used. */
 class MachineAccess(val token: Secret, val base: HttpUrl, val expiresAtMillis: Long) {
     override fun toString() = "MachineAccess"
+
+    companion object {
+        /** With less than this left, the next one is fetched while the app is open anyway ([T3Account.renewAhead]). */
+        const val AHEAD = 25 * 60_000L
+    }
 }
 
 sealed interface SignOut {
@@ -33,15 +40,16 @@ sealed interface SignOut {
 }
 
 /**
- * One signed-in account. Thread-safe, off the main thread. Session and relay tokens live here and nowhere else; a machine's
- * token is kept for its hour. What is asked at the same time is asked once. There is one object of each account.
+ * One signed-in account. Thread-safe, off the main thread. A session token lives here and nowhere else, for its minute; the
+ * relay's is kept for its half hour and a machine's for its hour, each bound to the key of this phone. What is asked at the
+ * same time is asked once. There is one object of each account.
  */
 class T3Account internal constructor(val id: String, private val ports: AccountPorts) {
     private val vault = ports.vault
 
     /** Of the session and its token: held while it is asked for. */
     private val lock = Any()
-    private val relay = RelayClient(ports.http, ports.config, ports.proofs, ports.nowMillis)
+    private val relay = RelayClient(ports.http, ports.config, ports.proofs, KeptRelayToken(), ports.nowMillis)
     private val tokens = ConcurrentHashMap<String, MachineAccess>()
     private val fetching = HashMap<String, FutureTask<MachineAccess>>()
     private val pauses = ConcurrentHashMap<String, Pause>()
@@ -108,6 +116,16 @@ class T3Account internal constructor(val id: String, private val ports: AccountP
             }
         }
         return join(task, isOver)
+    }
+
+    /**
+     * The next token while the kept one is good still, so that it is there when the app is opened the next time. Nothing waits
+     * for it, and when it fails the kept one stays.
+     */
+    fun renewAhead(machine: RelayMachine) {
+        signedIn()
+        val now = kept(machine) ?: return
+        if (now.expiresAtMillis - ports.nowMillis() <= MachineAccess.AHEAD) fromRelay(machine, { null }) { }
     }
 
     private fun join(task: FutureTask<MachineAccess>, isOver: () -> Boolean): MachineAccess {
@@ -262,6 +280,8 @@ class T3Account internal constructor(val id: String, private val ports: AccountP
         signedIn()
         session?.takeIf { it.second > ports.nowMillis() }?.first?.let { return it }
         val sessionId = vault.read(id, Keys.SESSION) ?: throw signedOut()
+        // Every token of the session is for the relay, which is asked next.
+        if (ports.opensAhead) ports.http.openAhead(ports.config.relayUrl)
         val token = try {
             clerk.sessionToken(sessionId.reveal())
         } catch (e: ConnectFailure) {
@@ -273,6 +293,31 @@ class T3Account internal constructor(val id: String, private val ports: AccountP
         val lifetime = (JwtPeek(token).lifetimeSeconds ?: 0).coerceIn(0, HOUR) * 1000
         session = token to ports.nowMillis() + maxOf(0, lifetime - SESSION_EARLY)
         token
+    }
+
+    /** Without it a token is fetched anew, so nothing that goes wrong here is anybody's trouble. */
+    private inner class KeptRelayToken : RelayTokenStore {
+        override fun load(): RelayToken? {
+            val parts = try {
+                vault.read(id, Keys.RELAY)?.reveal()?.split(' ', limit = 3)
+            } catch (_: IOException) {
+                null
+            }
+            val until = parts?.firstOrNull()?.toLongOrNull() ?: return null
+            if (parts.size != 3 || parts[1] != ports.proofs.thumbprint || until <= ports.nowMillis()) return null
+            return RelayToken(ports.http.secret(parts[2]), RelayClient.SCOPES, (until - ports.nowMillis()) / 1000, until)
+        }
+
+        override fun save(token: RelayToken) {
+            if (isOut) return
+            try {
+                vault.write(id, Keys.RELAY, Secret("${token.expiresAtMillis} ${ports.proofs.thumbprint} ${token.token.reveal()}"))
+            } catch (_: IOException) {
+                // It lives as long as the process.
+            }
+            // Signed out meanwhile: nothing outlives that.
+            if (isOut) over()
+        }
     }
 
     private fun signedIn() {

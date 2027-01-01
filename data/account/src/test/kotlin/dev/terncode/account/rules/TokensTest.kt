@@ -7,6 +7,7 @@ import dev.terncode.connect.fake.Answer
 import dev.terncode.connect.fake.FakeClerk
 import dev.terncode.connect.fake.FakeMachine
 import dev.terncode.connect.fake.MiniServer
+import dev.terncode.connect.fake.Seen
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -251,22 +252,73 @@ class TokensTest {
     }
 
     @Test
-    fun `session tokens, relay tokens, credentials and answers are never on the disk`() = world {
+    fun `session tokens, credentials and answers are never on the disk`() = world {
         clerk.afterFirst = "needs_second_factor"
         clerk.secondFactors = listOf("totp")
         val account = signIn(start())
         repeat(3) { millis += 3_400_000; account.machines().forEach(account::machineToken) }
         val written = disk.written.map { it.third.reveal() }
-        val memoryOnly = clerk.sessionOf.keys + relay.issued + (machine.issued + second.issued).filter { it.startsWith("relay-credential") } + listOf(clerk.password, clerk.emailCode, clerk.totp)
+        val memoryOnly = clerk.sessionOf.keys + (machine.issued + second.issued).filter { it.startsWith("relay-credential") } + listOf(clerk.password, clerk.emailCode, clerk.totp)
         assertTrue(memoryOnly.size > 10)
         for (secret in memoryOnly) assertTrue(written.none { secret in it }, "a ${secret.substringBefore('-').take(8)} was written")
         // Each of the others under its own key only.
         for ((_, key, value) in disk.written) {
             if ("device-token" in value.reveal()) assertEquals("device", key)
             if ("machine-token" in value.reveal()) assertTrue(key.startsWith("machine:"))
+            if ("relay-token" in value.reveal()) assertEquals("relay", key)
             if (clerk.email in value.reveal()) assertEquals("email", key)
         }
-        assertTrue(disk.written.map { it.second }.toSet() == setOf("device", "client", "session", "email", "machine:${machine.id}", "machine:${second.id}"))
+        assertTrue(disk.written.map { it.second }.toSet() == setOf("device", "client", "session", "email", "relay", "machine:${machine.id}", "machine:${second.id}"))
+    }
+
+    @Test
+    fun `after a restart the relay's token is used while it is good, and one it no longer takes is exchanged`() = world {
+        val one = one(signIn(start()).also { it.machineToken(one(it)) })
+        val other = RelayMachine(second.id, "", "", second.origin.toHttpUrl())
+        fun asked(at: RelayMachine) = during { assertEquals(at.id, machineOf(start().accounts.all().single().machineToken(at))) }.map { it.path }.filter { it == EXCHANGE || it.endsWith(SESSION_TOKEN) }
+        millis += 20 * 60_000
+        assertEquals(emptyList<String>(), asked(other), "neither Clerk nor the exchange is asked")
+        millis += 45 * 60_000
+        assertEquals(1, asked(one).count { it == EXCHANGE }, "its half hour is over")
+        relay.forgetTokens()
+        disk.rows.keys.removeAll { it.second.startsWith("machine:") }
+        assertEquals(1, asked(one).count { it == EXCHANGE }, "the relay forgot it")
+        start().accounts.all().single().signOut()
+        assertTrue(disk.rows.isEmpty())
+    }
+
+    @Test
+    fun `the relay's connection is opened while Clerk is asked, with nothing of the user's in it`() = world {
+        opensAhead = true
+        var early: Seen? = null
+        clerk.before { r ->
+            if (r.path.endsWith(SESSION_TOKEN) && early == null) {
+                val until = System.nanoTime() + 10_000_000_000
+                while (early == null && System.nanoTime() < until) { early = relay.seen.firstOrNull(); Thread.sleep(5) }
+            }
+            null
+        }
+        one(signIn(start()))
+        assertEquals(listOf("HEAD", "/", ""), listOf(early?.method, early?.path, early?.body))
+        assertTrue(early?.header("authorization") == null && early?.header("dpop") == null)
+    }
+
+    @Test
+    fun `a machine's token is renewed ahead only late in its hour, and a failure leaves the one there is`() = world {
+        val account = signIn(start())
+        val one = one(account)
+        val first = account.machineToken(one).token
+        assertNothingSent { account.renewAhead(one) }
+        millis += 40 * 60_000
+        relay.refuseConnect = Answer(503, "{}")
+        failure { account.renewAhead(one) }
+        assertEquals(first, account.machineToken(one).token)
+        relay.refuseConnect = null
+        account.renewAhead(one)
+        val next = account.machineToken(one).token
+        assertTrue(next != first)
+        millis += 30 * 60_000
+        assertNothingSent { assertEquals(next, start().accounts.all().single().machineToken(one).token) }
     }
 
     /** The device's own name and key are in what the relay is asked, and Clerk's refusals do not come as a block of the account. */
