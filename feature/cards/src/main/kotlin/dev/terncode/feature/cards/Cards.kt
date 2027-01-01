@@ -1,6 +1,7 @@
 package dev.terncode.feature.cards
 
 import androidx.compose.runtime.Immutable
+import dev.terncode.design.components.AskedChoice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -47,7 +48,7 @@ sealed interface ThreadCard {
         val heading: String,
         val why: String,
         val text: String,
-        val choices: List<ApprovalChoice>,
+        val choices: List<AskedChoice>,
         val warning: String? = null,
     ) : ThreadCard
 
@@ -161,9 +162,6 @@ sealed interface CardAnswer {
     /** Of a child's approval: [decision] as T3 writes it. */
     data class Decide(val decision: String) : CardAnswer
 }
-
-/** One button of an approval: [decision] as T3 writes it. */
-data class ApprovalChoice(val decision: String, val label: String)
 
 /** Main thread. */
 interface CardsSource {

@@ -37,8 +37,8 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.terncode.design.components.AskedBox
-import dev.terncode.design.components.Button
-import dev.terncode.design.components.ButtonKind
+import dev.terncode.design.components.AskedChoice
+import dev.terncode.design.components.AskedChoices
 import dev.terncode.design.components.IconButton
 import dev.terncode.design.components.Text
 import dev.terncode.design.components.surface
@@ -187,18 +187,11 @@ private fun Notice(theme: Theme, text: String) {
     Text(text, Type.labelM, theme.text.secondary, Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite })
 }
 
-/** T3's buttons, one over the other: what allows it once first, what refuses it in red. */
 @Composable
 private fun ApprovalButtons(theme: Theme, control: RequestControl, r: ApprovalRequest) {
-    Column(Modifier.padding(start = 15.dp, top = 12.dp, end = 15.dp, bottom = 15.dp), Arrangement.spacedBy(8.dp)) {
-        for (o in approvalOptions(r)) {
-            val kind = when (o.decision) {
-                Decision.Accept -> ButtonKind.Primary
-                Decision.Decline -> ButtonKind.Danger
-                else -> ButtonKind.Secondary
-            }
-            Button(theme, o.label, Modifier.fillMaxWidth(), kind) { control.decide(r, o.decision) }
-        }
+    val options = approvalOptions(r)
+    AskedChoices(theme, options.map { AskedChoice(it.decision.wire, it.label) }, Modifier.padding(start = 15.dp, top = 12.dp, end = 15.dp, bottom = 15.dp)) { c ->
+        options.firstOrNull { it.decision.wire == c.decision }?.let { control.decide(r, it.decision) }
     }
 }
 

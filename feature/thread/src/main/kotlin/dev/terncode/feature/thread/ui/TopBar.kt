@@ -124,7 +124,7 @@ private fun late(on: Boolean): Boolean {
     return on && isLate
 }
 
-private const val LATE_MS = 1_000L
+private const val LATE_MS = 3_000L
 
 @Composable
 private fun RowScope.Contents(theme: Theme, frame: ThreadFrame, actions: BarActions) {

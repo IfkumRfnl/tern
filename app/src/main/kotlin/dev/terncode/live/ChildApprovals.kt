@@ -3,7 +3,7 @@
 // (MIT, see NOTICE).
 package dev.terncode.live
 
-import dev.terncode.feature.cards.ApprovalChoice
+import dev.terncode.design.components.AskedChoice
 import dev.terncode.feature.cards.CardAnswer
 import dev.terncode.feature.cards.ThreadCard
 import dev.terncode.feature.composer.model.ApprovalRequest
@@ -92,7 +92,7 @@ internal class ChildApprovals(private val backend: Backend, private val key: Thr
 
     private fun cardOf(child: AskingChild, r: ApprovalRequest) = ThreadCard.ChildApproval(
         "child:${child.threadId}:${r.id}", child.threadId, r.id, child.title.ifEmpty { "Untitled thread" }, approvalTitle(r), r.why, r.text,
-        if (r.offer.live) approvalOptions(r).map { ApprovalChoice(it.decision.wire, it.label) } else emptyList(),
+        if (r.offer.live) approvalOptions(r).map { AskedChoice(it.decision.wire, it.label) } else emptyList(),
         approvalOptions(r).firstNotNullOfOrNull { it.warning },
     )
 

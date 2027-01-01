@@ -16,6 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -23,15 +24,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -57,13 +58,19 @@ internal fun WebPreview(theme: Theme, html: String, modifier: Modifier, page: St
     var progress by remember { mutableFloatStateOf(0f) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var goesBack by remember { mutableStateOf(false) }
+    var isThere by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<PageView?>(null) }
     BackHandler(goesBack) { view?.goBack() }
+    // A view that had the focus hands it on as it goes: to the search of the files behind it, which opens the keyboard.
+    val focus = LocalFocusManager.current
+    DisposableEffect(focus) { onDispose { focus.clearFocus() } }
     Box(modifier) {
         AndroidView(
-            { context -> PageView(context, page ?: ALONE, load, onLink, { progress = it }, { trouble = it }) { goesBack = it }.also { view = it } },
+            { context -> PageView(context, page ?: ALONE, load, onLink, { progress = it }, { trouble = it }, { isThere = true }) { goesBack = it }.also { view = it } },
             Modifier.fillMaxSize(), onRelease = { it.end() },
-        ) { it.show(html, theme.bg.base.toArgb()) }
+        ) { it.show(html) }
+        // Until the page is there: white paper would flash before a dark one.
+        if (!isThere) Spacer(Modifier.fillMaxSize().background(theme.bg.base))
         Column(Modifier.fillMaxWidth()) {
             if (progress > 0f && progress < 1f) Spacer(Modifier.fillMaxWidth(progress).height(2.dp).background(theme.accent.fill))
             trouble?.let {
@@ -87,6 +94,7 @@ private class PageView(
     private val onLink: (HtmlPreview.Link) -> Unit,
     private val onProgress: (Float) -> Unit,
     private val onTrouble: (String?) -> Unit,
+    private val onThere: () -> Unit,
     private val onBack: (Boolean) -> Unit,
 ) : WebView(context) {
     private var shown: String? = null
@@ -96,6 +104,8 @@ private class PageView(
     private val address = HtmlPreview.baseOf(page)
 
     init {
+        // A page that says nothing of its colours is written for white paper.
+        setBackgroundColor(android.graphics.Color.WHITE)
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
@@ -132,7 +142,12 @@ private class PageView(
                 onProgress(0.05f)
             }
 
-            override fun onPageFinished(view: WebView, url: String) = onProgress(0f)
+            override fun onPageCommitVisible(view: WebView, url: String) = onThere()
+
+            override fun onPageFinished(view: WebView, url: String) {
+                onProgress(0f)
+                onThere()
+            }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = onBack(view.canGoBack())
 
@@ -166,8 +181,7 @@ private class PageView(
 
     private fun missing() = WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
-    fun show(html: String, ground: Int) {
-        setBackgroundColor(ground)
+    fun show(html: String) {
         if (shown == html) return
         shown = html
         bytes = html.toByteArray()

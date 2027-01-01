@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.terncode.design.components.AskedBox
+import dev.terncode.design.components.AskedChoices
 import dev.terncode.design.components.Button
 import dev.terncode.design.components.ButtonKind
 import dev.terncode.design.components.Chip
@@ -288,16 +289,7 @@ private fun ChildApprovalCard(theme: Theme, card: ThreadCard.ChildApproval, answ
         Text("The provider process for this request is no longer available. Interrupt or restart the run to continue.", Type.labelM, theme.text.secondary)
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (c in card.choices) {
-            val kind = when (c.decision) {
-                "accept" -> ButtonKind.Primary
-                "decline" -> ButtonKind.Danger
-                else -> ButtonKind.Secondary
-            }
-            Button(theme, c.label, Modifier.fillMaxWidth(), kind, enabled = !answering.busy) { answering.give(CardAnswer.Decide(c.decision)) }
-        }
-    }
+    AskedChoices(theme, card.choices, enabled = !answering.busy) { answering.give(CardAnswer.Decide(it.decision)) }
 }
 
 @Composable

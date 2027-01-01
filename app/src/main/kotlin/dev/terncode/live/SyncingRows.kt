@@ -49,8 +49,8 @@ internal class SyncingRows(private val now: () -> Long) {
     }
 
     companion object {
-        /** T3's 180 ms (`SYNCING_SHOW_DELAY_MS`) showed it nearly every time. */
-        const val SHOW_DELAY = 1_000L
+        /** T3's 180 ms (`SYNCING_SHOW_DELAY_MS`) showed it nearly every time, and one second still let it flash: coming back over the internet takes one to two. */
+        const val SHOW_DELAY = 3_000L
 
         private val CONNECTING = setOf(SessionState.Resolving, SessionState.Authorizing, SessionState.Opening, SessionState.ConfigSync)
 
