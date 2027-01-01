@@ -138,11 +138,11 @@ class InboxTest {
     // Live
 
     @Test
-    fun `machines, rows and the hairline`() {
+    fun `machines and rows`() {
         val rig = rig().live(PlayedMachine.row("t1"))
         val e = rig.backend.inbox.state.value.environments.single()
         assertEquals(LinkStatus.Online to "Loopback", e.link.status to e.link.route)
-        rig.until("caught up") { !rig.backend.inbox.state.value.syncing }
+        rig.until("caught up") { rig.backend.inbox.state.value.environments.single().link.live }
         rig.played.shell("""{"kind":"thread.updated","sequence":2,"location":"active","thread":${PlayedMachine.row("t2")}}""")
         rig.until("a row") { rig.row("t2") != null }
         rig.played.lose(comesBack = false)

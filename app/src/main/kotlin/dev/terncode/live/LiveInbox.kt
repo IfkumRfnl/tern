@@ -354,10 +354,10 @@ internal class LiveInbox(
         }
         flow.value = InboxState(
             environments, usage, if (sections == before.sections) before.sections else sections, if (projects == before.projects) before.projects else projects,
-            envs.values.any { isBehind(it) && it.known.id !in out }, messageHits = messages.hits?.let { h -> if (byTag.isEmpty()) h else h.copy(threads = h.threads.filter { it.key !in byTag }) }, workingOpen = workingOpen, strains = strains, scopes = scopes,
+            messageHits = messages.hits?.let { h -> if (byTag.isEmpty()) h else h.copy(threads = h.threads.filter { it.key !in byTag }) }, workingOpen = workingOpen, strains = strains, scopes = scopes,
             loaded = envs.values.any { it.isListed && !it.rows.isFirst }, unsent = unsent,
             // T3 shows it in place of the title while a machine is there; before that its own connecting words stand.
-            syncingThreads = envs.values.any { it.isListed && it.known.id in checks.syncing } && envs.values.any { it.isListed && it.status.state == SessionState.Ready && !it.rows.isFirst },
+            syncingThreads = envs.values.any { it.isListed && it.known.id in checks.syncing && it.known.id !in out } && envs.values.any { it.isListed && it.status.state == SessionState.Ready && !it.rows.isFirst },
             groupsOn = groupsOn, groups = ThreadGroups.joinable(rows, groupsOn).let { if (it == before.groups) before.groups else it },
         )
         for (o in observers) o()
@@ -440,8 +440,6 @@ internal class LiveInbox(
     private fun leftOut(): Set<String> = OftenOffline.leftOut(
         envs.values.filter { it.machine?.record?.isEnabled == true }.associate { e -> e.known.id to OftenOffline.Seen(e.status, e.machine?.catalog?.whole?.let(OftenOffline::alwaysOn)) },
     )
-
-    private fun isBehind(env: Env) = env.machine != null && (env.isBehind || env.status.state in CONNECTING && env.status.problem == null)
 
     private fun want(env: Env) {
         val machine = env.machine ?: return

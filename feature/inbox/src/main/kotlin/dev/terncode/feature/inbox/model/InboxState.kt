@@ -19,8 +19,6 @@ class InboxState(
     /** In the order they are shown; a section without rows may be missing. Rows of hidden machines are left out. */
     val sections: List<InboxSection> = emptyList(),
     val projects: List<RowProject> = emptyList(),
-    /** The app is behind a server: the hairline runs. */
-    val syncing: Boolean = false,
     val scopes: List<Scope> = Scope.entries,
     val messageHits: MessageHits? = null,
     val workingOpen: Boolean = true,
@@ -39,9 +37,8 @@ class InboxState(
     fun with(
         environments: List<InboxEnvironment> = this.environments,
         sections: List<InboxSection> = this.sections,
-        syncing: Boolean = this.syncing,
         messageHits: MessageHits? = this.messageHits,
-    ) = InboxState(environments, usage, sections, projects, syncing, scopes, messageHits, workingOpen, strains, loaded, unsent, syncingThreads, groupsOn, groups)
+    ) = InboxState(environments, usage, sections, projects, scopes, messageHits, workingOpen, strains, loaded, unsent, syncingThreads, groupsOn, groups)
 
     /** What stands in place of rows when there are none to show. */
     val empty: HomeEmpty get() = homeEmpty(environments, loaded, projects.size, sections.any { it.total > 0 } || unsent.isNotEmpty())

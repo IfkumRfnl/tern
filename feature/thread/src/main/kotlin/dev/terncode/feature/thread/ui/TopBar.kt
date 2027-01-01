@@ -56,6 +56,7 @@ import dev.terncode.design.tokens.tabular
 import dev.terncode.feature.thread.model.BarRule
 import dev.terncode.feature.thread.view.ThreadFrame
 import dev.terncode.feature.thread.view.Workspace
+import kotlinx.coroutines.delay
 
 /** Whether the bar is there, and whether it has an edge. Read in draw only. */
 @Stable
@@ -103,7 +104,7 @@ internal fun ThreadBar(theme: Theme, frame: ThreadFrame, state: BarState, behind
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) { Contents(theme, frame, actions) }
-            HairlineProgress(theme, behind, Modifier.align(Alignment.BottomCenter))
+            HairlineProgress(theme, late(behind), Modifier.align(Alignment.BottomCenter))
         }
         // What slides up does not shine through behind the clock.
         Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(status).drawBehind { drawRect(theme.bg.base) })
@@ -111,6 +112,19 @@ internal fun ThreadBar(theme: Theme, frame: ThreadFrame, state: BarState, behind
 }
 
 internal val HEIGHT = 60.dp
+
+/** [on], once it has lasted: a thread that catches up at once shows no line. */
+@Composable
+private fun late(on: Boolean): Boolean {
+    var isLate by remember { mutableStateOf(false) }
+    LaunchedEffect(on) {
+        if (on) delay(LATE_MS)
+        isLate = on
+    }
+    return on && isLate
+}
+
+private const val LATE_MS = 1_000L
 
 @Composable
 private fun RowScope.Contents(theme: Theme, frame: ThreadFrame, actions: BarActions) {

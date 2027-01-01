@@ -143,8 +143,8 @@ class FakeInboxSource(
             listOf(UsageChip("5h", 62, "Claude 5 hour limit", "claudeAgent"), UsageChip("wk", 18, "Codex weekly limit", "codex")),
             buildSections(threads.values, hidden, older),
             data.projects,
-            syncing,
             messageHits = flow.value.messageHits,
+            syncingThreads = syncing,
         )
     }
 

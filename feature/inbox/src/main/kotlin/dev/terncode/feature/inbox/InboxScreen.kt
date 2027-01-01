@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import dev.terncode.design.components.HairlineProgress
 import dev.terncode.design.components.surface
 import dev.terncode.design.overlay.Overlays
 import dev.terncode.design.page.paneWidth
@@ -76,10 +75,7 @@ fun InboxScreen(theme: Theme, model: InboxModel, overlays: Overlays, active: Sta
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
             Head(theme, control, list)
             control.host.Notice(theme)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Body(theme, control, ctx)
-                HairlineProgress(theme, list.state.syncing)
-            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { Body(theme, control, ctx) }
             Spacer(Modifier.bandRoom())
         }
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(top = top)) {

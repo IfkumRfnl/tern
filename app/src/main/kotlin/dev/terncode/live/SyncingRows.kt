@@ -11,8 +11,8 @@ import dev.terncode.sync.shell.ShellStatus
 internal class RowsCheck(val session: SessionStatus, val shell: ShellStatus?, val shellError: String?, val onlyCached: Boolean)
 
 /**
- * Which machines' rows may be out of date while the machine checks in, each once that has lasted [SHOW_DELAY], so a quick
- * resume shows nothing. Of the lane.
+ * Which machines' rows may be out of date while the machine checks in, each once that has lasted [SHOW_DELAY]: coming back
+ * to the app shows nothing of it. Of the lane.
  */
 internal class SyncingRows(private val now: () -> Long) {
     private val staleSince = HashMap<String, Long>()
@@ -49,8 +49,8 @@ internal class SyncingRows(private val now: () -> Long) {
     }
 
     companion object {
-        /** T3 `SYNCING_SHOW_DELAY_MS`. */
-        const val SHOW_DELAY = 180L
+        /** T3's 180 ms (`SYNCING_SHOW_DELAY_MS`) showed it nearly every time. */
+        const val SHOW_DELAY = 1_000L
 
         private val CONNECTING = setOf(SessionState.Resolving, SessionState.Authorizing, SessionState.Opening, SessionState.ConfigSync)
 

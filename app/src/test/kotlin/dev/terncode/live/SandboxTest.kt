@@ -115,7 +115,7 @@ class SandboxTest {
         rig.backend.start()
         pair(rig, code())
         rig.until("paired", 30_000) { rig.backend.desk.state.value is PairingState.Paired }
-        rig.until("live", 30_000) { online(rig) && rig.rows().isNotEmpty() && !rig.backend.inbox.state.value.syncing }
+        rig.until("live", 30_000) { online(rig) && rig.rows().isNotEmpty() && rig.backend.inbox.state.value.environments.all { it.link.live } }
         return rig
     }
 
@@ -223,7 +223,7 @@ class SandboxTest {
         assertEquals(rows.filter { it.bucket < Bucket.Snoozed }.map { it.key }.take(40).toSet(), shown.filter { it.bucket < Bucket.Snoozed }.map { it.key }.take(40).toSet())
         assertTrue(shown.all { it.project.name.isNotEmpty() }, "every row knows its project: ${shown.filter { it.project.name.isEmpty() }}")
         second.backend.start()
-        second.until("live again", 30_000) { online(second) && !second.backend.inbox.state.value.syncing }
+        second.until("live again", 30_000) { online(second) && second.backend.inbox.state.value.environments.all { it.link.live } }
         note("first frame: ${shown.size} rows loaded in $took us on the PC; ${files.size} files")
         assertEquals(emptyList<String>(), second.problems.toList())
     }
