@@ -352,8 +352,8 @@ class EnvironmentThreadsTest {
     @Test
     fun `threads that were left are kept by number and by size`() {
         val left = LeftThreads()
-        for (n in 1..12) left.put("small-$n", resume(10))
-        assertEquals((5..12).map { "small-$it" }.toSet(), left.ids)
+        for (n in 1..18) left.put("small-$n", resume(10))
+        assertEquals((5..18).map { "small-$it" }.toSet(), left.ids)
         for (n in 1..3) left.put("large-$n", resume(900_000))
         assertEquals(setOf("large-2", "large-3"), left.ids.filter { it.startsWith("large") }.toSet())
         left.put("huge", resume(3_000_000))

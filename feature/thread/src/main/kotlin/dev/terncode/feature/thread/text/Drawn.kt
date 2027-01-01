@@ -52,6 +52,17 @@ internal abstract class Drawn(val look: Look, val height: Int) {
         nest?.forget()
     }
 
+    /** How much of the card behind it there is: less than all only while a message is on its way to its place. */
+    protected var ground = 1f
+        private set
+
+    /** As [draw], with so much of its card. */
+    fun drawOn(scope: DrawScope, ground: Float) {
+        this.ground = ground
+        draw(scope, 0f)
+        this.ground = 1f
+    }
+
     /** Main thread. False when something had to be drawn here that should have been recorded. */
     fun draw(scope: DrawScope, x: Float): Boolean {
         val replayed = paint(scope, x)
@@ -78,7 +89,7 @@ internal class TextDrawn(
     override val plates get() = listOf(plate)
 
     override fun paint(scope: DrawScope, x: Float): Boolean {
-        card?.draw(scope, look)
+        card?.draw(scope, look, ground)
         icon?.let { with(scope) { drawIcon(it.shape, it.color, Offset(it.x, it.y), 16.dp) } }
         return scope.replay(plate, this.x, y)
     }
@@ -96,7 +107,7 @@ internal class FrameDrawn(look: Look, height: Int, private val card: CardFrame?,
     override val plates get() = emptyList<Recorded>()
 
     override fun paint(scope: DrawScope, x: Float): Boolean {
-        card?.draw(scope, look)
+        card?.draw(scope, look, ground)
         if (rule >= 0f) {
             val h = scope.hairline()
             scope.drawRect(look.theme.stroke.subtle, Offset(from, rule), Size(wide, h))
@@ -110,11 +121,14 @@ internal class CardFrame(
     private val part: CardPart, private val top: Float, private val bottom: Float,
     private val from: Float = Float.NaN, private val wide: Float = Float.NaN,
 ) {
-    fun draw(scope: DrawScope, look: Look) = with(scope) {
+    fun draw(scope: DrawScope, look: Look, alpha: Float = 1f) = with(scope) {
+        if (alpha <= 0f) return@with
+        val fill = look.theme.bg.mine.let { if (alpha < 1f) it.copy(alpha = it.alpha * alpha) else it }
+        val edge = look.theme.edge.let { if (alpha < 1f) it.copy(alpha = it.alpha * alpha) else it }
         val left = if (from.isNaN()) look.bubbleLeft.toFloat() else from
         val area = Size(if (wide.isNaN()) look.bubble.toFloat() else wide, bottom - top)
         if (part == CardPart.Only) {
-            drawSurface(look.theme.bg.mine, look.theme.edge, Radius.card.toPx(), Offset(left, top), area)
+            drawSurface(fill, edge, Radius.card.toPx(), Offset(left, top), area)
             return@with
         }
         // Longer than the item at the ends that are not the card's: cut off there.
@@ -122,7 +136,7 @@ internal class CardFrame(
         val from = if (part.first) top else top - over
         val to = if (part.last) bottom else bottom + over
         clipRect(left, top, left + area.width, bottom) {
-            drawSurface(look.theme.bg.mine, look.theme.edge, Radius.card.toPx(), Offset(left, from), Size(area.width, to - from))
+            drawSurface(fill, edge, Radius.card.toPx(), Offset(left, from), Size(area.width, to - from))
         }
     }
 }
@@ -183,7 +197,7 @@ internal class CodeDrawn(
     val isClipped: Boolean get() = more != null
 
     override fun paint(scope: DrawScope, x: Float): Boolean = with(scope) {
-        card?.draw(this, look)
+        card?.draw(this, look, ground)
         val area = Size(frame.right - frame.left, frame.bottom - frame.top)
         // On the page the fill alone, as T3's code; in a bubble it is the darker well it was.
         drawSurface(if (card == null) look.theme.well else look.theme.bg.inset, look.theme.edge, Radius.input.toPx(), Offset(frame.left, frame.top), area)
@@ -291,7 +305,7 @@ internal class PictureDrawn(look: Look, height: Int, private val plate: Recorded
     override fun targetAt(x: Float, y: Float): Target? = target?.takeIf { x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height }
 
     override fun paint(scope: DrawScope, x: Float): Boolean = with(scope) {
-        card?.draw(this, look)
+        card?.draw(this, look, ground)
         val r = Radius.input.toPx()
         drawRoundRect(look.theme.bg.inset, Offset(box.left, box.top), Size(box.width, box.height), CornerRadius(r))
         val mark = 24.dp

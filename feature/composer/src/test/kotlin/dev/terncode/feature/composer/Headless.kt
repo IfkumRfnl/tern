@@ -20,12 +20,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedback
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.lang.reflect.Proxy
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
 
 /** What was composed: composables that ran, layout nodes that were made, and the modifiers on all nodes there are. */
 data class Counts(val composables: Int, val made: Int, val nodes: Int, val modifiers: Int) {
@@ -38,7 +43,8 @@ data class Counts(val composables: Int, val made: Int, val nodes: Int, val modif
  */
 class Headless(content: @Composable () -> Unit) : AutoCloseable {
     private val clock = BroadcastFrameClock()
-    private val scope = CoroutineScope(Dispatchers.Unconfined + clock + Job())
+    private val waits = FrameTime()
+    private val scope = CoroutineScope(waits + clock + Job())
     private val recomposer = Recomposer(scope.coroutineContext)
     private val root = Node(Unit)
     private val applier = CountingApplier(root)
@@ -65,6 +71,7 @@ class Headless(content: @Composable () -> Unit) : AutoCloseable {
     fun frame() {
         Snapshot.sendApplyNotifications()
         time += 8_333_333
+        waits.passTo(time / 1_000_000)
         clock.sendFrame(time)
         Snapshot.sendApplyNotifications()
     }
@@ -76,6 +83,27 @@ class Headless(content: @Composable () -> Unit) : AutoCloseable {
         recomposer.cancel()
         scope.cancel()
         trace(null)
+    }
+}
+
+/** A delay ends with a frame. By the real clock it would end on another thread, in the middle of whatever is composed here. */
+@OptIn(InternalCoroutinesApi::class)
+private class FrameTime : CoroutineDispatcher(), Delay {
+    private val waiting = ArrayList<Pair<Long, CancellableContinuation<Unit>>>()
+    private var now = 0L
+
+    override fun isDispatchNeeded(context: CoroutineContext) = false
+    override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+
+    override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+        waiting += now + timeMillis to continuation
+    }
+
+    fun passTo(millis: Long) {
+        now = millis
+        val over = waiting.filter { it.first <= now }
+        waiting -= over.toSet()
+        over.forEach { (_, c) -> if (c.isActive) c.resume(Unit) }
     }
 }
 

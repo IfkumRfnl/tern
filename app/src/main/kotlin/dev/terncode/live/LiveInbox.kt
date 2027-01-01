@@ -77,6 +77,8 @@ private class Env(var known: KnownMachine, val rows: EnvironmentRows) {
     /** The command that stands behind an edited row. */
     val edits = HashMap<String, String>()
     var wanted: List<EnvironmentRows.Wanted> = emptyList()
+    var readAhead: ReadAhead? = null
+    var ahead: List<ReadAhead.Next>? = null
     val answers = RowAnswers()
 
     /** It answers, and what it lists is all of what it would list now. */
@@ -138,6 +140,18 @@ internal class LiveInbox(
         strains = strained
         dirty()
     }
+    /** Threads that are read before they are opened ([ReadAhead]): whether that may be, and where their latest goes. Set before [attach]. */
+    @Volatile
+    var mayReadAhead: () -> Boolean = { false }
+    @Volatile
+    var cameAhead: (ThreadKey, dev.terncode.sync.thread.ThreadState) -> Unit = { _, _ -> }
+
+    /** Somebody looks at the app again. Any thread. */
+    fun cameBack() = onLane {
+        envs.values.forEach { it.ahead = null }
+        dirty()
+    }
+
     /** The Unsent section (UnsentDesk): what it lists, and who discards one. Any thread. */
     @Volatile
     var unsentDiscard: (String) -> Unit = {}
@@ -182,6 +196,8 @@ internal class LiveInbox(
         machine.post {
             val texts = RequestTexts(machine.hub, machine.sync) { thread, text -> onLane { text(known.id, thread, text) } }
             watcher.texts = texts
+            val ahead = ReadAhead(machine.hub, machine.sync, mayReadAhead) { thread, state -> cameAhead(ThreadKey(known.id, thread), state) }
+            watcher.ahead = ahead
             val troubles = troublesOf(machine)
             val queued = queuedOf(machine)
             val answers = RowAnswers.of(machine)
@@ -189,6 +205,7 @@ internal class LiveInbox(
                 val env = env(known)
                 env.machine = machine
                 env.texts = texts
+                env.readAhead = ahead
                 env.rows.troubles(troubles)
                 env.rows.queued(queued)
                 env.answers.stored(answers)
@@ -234,10 +251,12 @@ internal class LiveInbox(
 
     private inner class Feed(private val id: String) : MachineWatcher {
         var texts: RequestTexts? = null
+        var ahead: ReadAhead? = null
 
         override fun status(machine: Machine) {
             val status = machine.status
             texts?.online(status.state == SessionState.Ready)
+            ahead?.online(status.state == SessionState.Ready)
             val answers = RowAnswers.of(machine)
             onLane {
                 envs[id]?.let {
@@ -343,7 +362,10 @@ internal class LiveInbox(
         )
         for (o in observers) o()
         wantPulls(sections)
-        for (env in envs.values) want(env)
+        for (env in envs.values) {
+            want(env)
+            readAhead(env)
+        }
         syncWake?.cancel(false)
         syncWake = checks.wakeAt.takeIf { it > 0 }?.let { lane.schedule(::dirty, (it - now()).coerceAtLeast(1), TimeUnit.MILLISECONDS) }
     }
@@ -427,6 +449,14 @@ internal class LiveInbox(
         if (next == env.wanted) return
         env.wanted = next
         machine.post { env.texts?.want(next) }
+    }
+
+    private fun readAhead(env: Env) {
+        val machine = env.machine ?: return
+        val next = env.rows.likeliest(ReadAhead.MOST).map { ReadAhead.Next(it.key.threadId, it.time.activityAt) }
+        if (next == env.ahead) return
+        env.ahead = next
+        machine.post { env.readAhead?.want(next) }
     }
 
     /** Expire before publishing. Frequent inbox updates must not keep postponing the same alarm. */

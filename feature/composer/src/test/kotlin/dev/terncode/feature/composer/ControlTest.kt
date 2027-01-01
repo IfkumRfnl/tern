@@ -1,5 +1,6 @@
 package dev.terncode.feature.composer
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.terncode.design.overlay.Overlays
 import dev.terncode.design.overlay.rememberOverlays
@@ -39,7 +40,7 @@ internal class RecordingHost : ComposerHost {
     var ready = true
     override fun pick(kind: PickKind, put: (Attachment) -> Unit) = put(Attachment("a", AttachmentKind.File, "x.csv"))
     override fun canSend() = ready
-    override fun sent(message: OutgoingMessage) {
+    override fun sent(message: OutgoingMessage, words: Offset?) {
         sent += message
     }
     override fun openChanges(request: ApprovalRequest) = Unit

@@ -311,6 +311,7 @@ private fun Work(theme: Theme, model: ThreadModel, cell: BlockCell) {
     val open by remember(cell) { derivedStateOf { (cell.block as? WorkBlock)?.open == true } }
     val haptics = LocalHapticFeedback.current
     Box(Modifier.fillMaxWidth().block(model, cell), Alignment.BottomStart) {
+        if (running) LiveLineThere(model)
         if (running) LiveLine(theme, remember(cell) { { (cell.block as? WorkBlock)?.let { workedWords(it.work).first }.orEmpty() } }, model.run?.since ?: 0, Modifier.clearAndSetSemantics { }, open)
         Spacer(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(48.dp)

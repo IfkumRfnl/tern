@@ -239,6 +239,11 @@ class SyncAdapterTest {
         assertEquals("restart" to "start_immediately", mode(SendMode.Restart))
         assertEquals(null to "queue_after_active", mode(SendMode.Queue))
         assertEquals(null to "start_immediately", mode(SendMode.Steer, fresh = true), "a fresh session never steers")
+        // One that is queued never shows as a bubble first: how it was sent is read back from the command.
+        SendMode.entries.forEach { m ->
+            val item = sent(OutboxStatus.InFlight, payload = Payloads.message("t", OutgoingText("x", null, m)).payload("command-1", "m"))
+            assertEquals(m, SentCommands.messages(listOf(item), online, "default").single().mode)
+        }
         assertNull(built(Payloads.message("t", OutgoingText("x", ModelSelection("", "No model"), SendMode.Start)), "m")["modelSelection"])
     }
 

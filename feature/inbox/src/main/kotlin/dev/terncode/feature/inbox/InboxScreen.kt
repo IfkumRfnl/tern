@@ -83,16 +83,12 @@ fun InboxScreen(theme: Theme, model: InboxModel, overlays: Overlays, active: Sta
             Spacer(Modifier.bandRoom())
         }
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(top = top)) {
-            val room = Modifier.weight(1f).fillMaxWidth()
-            if (control.search.open) {
-                SearchPanel(list.state, control.search, ctx, control::pick, room)
-                SearchEffects(control, active)
-            } else if (!control.selecting.active) {
+            Box(Modifier.weight(1f).fillMaxWidth(), Alignment.BottomCenter) {
                 // T3's undo slot, just above the bar; the selection bar stands in its place while selecting.
-                Box(room, Alignment.BottomCenter) { UndoBar(theme, ThreadUndo.shared, Modifier.padding(bottom = 8.dp)) }
-            } else {
-                Spacer(room)
+                if (!control.search.open && !control.selecting.active) UndoBar(theme, ThreadUndo.shared, Modifier.padding(bottom = 8.dp))
+                SearchPanel(list.state, control.search, ctx, control::pick, Modifier)
             }
+            if (control.search.open) SearchEffects(control, active)
             Band(theme, control, overlays, active)
         }
     }

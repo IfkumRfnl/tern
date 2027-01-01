@@ -90,6 +90,9 @@ class ThreadSession(private val threadId: String, private val ports: SyncPorts, 
         else -> known.lookUp(isCaughtUp = core.isCaughtUp && state.data != null)
     }
 
+    /** Whether what is here is all there was when it was asked last. A thread that is come back to is live before that. */
+    val isCaughtUp: Boolean get() = opened && !closed && core.isCaughtUp && state.data != null
+
     /** Asked, and nothing came: no value, no failure. */
     internal val isSilent: Boolean get() = connected && opened && !closed && !retry.isOn && !isHeard
 

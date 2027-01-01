@@ -9,6 +9,7 @@ import dev.terncode.feature.thread.model.DiffKind
 import dev.terncode.feature.thread.model.Entry
 import dev.terncode.feature.thread.model.EntryKind
 import dev.terncode.feature.thread.model.Follow
+import dev.terncode.feature.thread.model.Glide
 import dev.terncode.feature.thread.model.ListDelta
 import dev.terncode.feature.thread.model.Nest
 import dev.terncode.feature.thread.model.RText
@@ -19,14 +20,18 @@ import dev.terncode.feature.thread.model.StepBlock
 import dev.terncode.feature.thread.model.TailCodec
 import dev.terncode.feature.thread.model.TextBlock
 import dev.terncode.feature.thread.model.TextRole
+import dev.terncode.feature.thread.model.WorkBlock
 import dev.terncode.feature.thread.model.diffCounts
 import dev.terncode.feature.thread.model.diffLines
 import dev.terncode.feature.thread.model.elapsed
 import dev.terncode.feature.thread.view.Outgoing
 import dev.terncode.feature.thread.view.RowsMoved
 import dev.terncode.feature.thread.view.SendLine
+import dev.terncode.feature.thread.view.SendMark
+import dev.terncode.feature.thread.view.SendTone
 import dev.terncode.feature.thread.view.StoredTail
 import dev.terncode.feature.thread.view.ViewChange
+import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -34,7 +39,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 class RulesTest {
     private val all = listOf(ViewChange.EVERYTHING)
@@ -215,32 +219,125 @@ class RulesTest {
         assertEquals(listOf("1", "2"), shown.of(more).entries[0].blocks.filterIsInstance<StepBlock>().map { it.step.id })
     }
 
+    private fun sending(mark: SendMark? = null, tone: SendTone = SendTone.Quiet, queues: Boolean = false) = listOf(Outgoing("msg-9", "Next **one**", line = SendLine("x", tone, mark), queues = queues))
+
+    private fun arrived() = timeline().apply(
+        TestView(listOf(Make.user("1", "a"), Make.command("2", "x"), Make.command("3", "y"), Make.agent("4", "b"), Make.user("9", "Next **one**"))), all,
+    ).list
+
     @Test
-    fun `a sent message keeps its place when the thread has it`() {
+    fun `a message is there from the tap on, and the thread's own takes its place without a change`() {
         val list = worked()
         val shown = Shown()
-        shown.setOutgoing(listOf(Outgoing("msg-9", "Next **one**", line = SendLine("Sending"))))
-        val sending = shown.of(list)
-        assertEquals(listOf(EntryKind.User, EntryKind.Status), sending.entries.takeLast(2).map { it.kind })
+        shown.setOutgoing(sending(), at = 1_000)
+        val first = shown.of(list, now = 1_000)
+        assertEquals(EntryKind.User, first.entries.last().kind)
+        assertTrue(shown.isSending)
+        // Done with in the outbox, and not in the thread yet: it stays as it is.
+        shown.setOutgoing(sending(SendMark.Sent), at = 1_100)
+        assertSame(first.entries.last(), shown.of(list, now = 1_100).entries.last())
+        shown.setOutgoing(emptyList(), at = 1_200)
+        assertSame(first.entries.last(), shown.of(list, now = 1_200).entries.last())
+        assertTrue(shown.isSending)
+        val arrived = arrived()
+        val after = shown.of(arrived, now = 1_300)
+        assertEquals(arrived.entries, after.entries)
+        assertEquals(first.entries.last().blocks.map { it.key }, after.entries.last().blocks.map { it.key })
+        assertTrue(ListDelta.between(first, after).sameItems)
+        assertTrue(first.entries.last().blocks[0].looksLike(after.entries.last().blocks[0]))
         // After a start the message is there before the thread is.
         val early = Shown()
-        early.setOutgoing(listOf(Outgoing("msg-9", "Next **one**", line = SendLine("Sending"))))
+        early.setOutgoing(sending(), at = 1_000)
         early.of(RenderList(emptyList()))
-        assertTrue(early.of(list).entries.let { it[it.size - 2] }.blocks[0].looksLike(sending.entries[sending.entries.size - 2].blocks[0]))
-        val t = timeline()
-        val rows = listOf(Make.user("1", "a"), Make.command("2", "x"), Make.command("3", "y"), Make.agent("4", "b"), Make.user("9", "Next **one**"))
-        val arrived = t.apply(TestView(rows), all).list
-        shown.setOutgoing(listOf(Outgoing("msg-9", "Next **one**", line = SendLine("Sent"))))
-        val sent = shown.of(arrived)
-        assertTrue(sent.entries[sent.entries.size - 2].blocks[0].looksLike(sending.entries[sending.entries.size - 2].blocks[0]))
-        assertTrue(ListDelta.between(sending, sent).changed.any { it is StatusBlock })
+        assertTrue(early.of(list, now = 1_000).entries.last().blocks[0].looksLike(first.entries.last().blocks[0]))
+    }
+
+    @Test
+    fun `a message that the thread never shows is not held for ever, and one that went wrong goes when it is taken back`() {
+        val shown = Shown()
+        shown.setOutgoing(sending(), at = 1_000)
+        shown.setOutgoing(emptyList(), at = 2_000)
+        assertTrue(!shown.settle(emptySet(), before = 1_500) && shown.isOwn("m:msg-9"))
+        assertTrue(shown.settle(emptySet(), before = 2_500))
+        assertEquals(worked().entries.size, shown.of(worked()).entries.size)
+        shown.setOutgoing(sending(SendMark.Failed, SendTone.Bad), at = 3_000)
+        assertEquals(listOf(EntryKind.User, EntryKind.Status), shown.of(worked(), now = 3_000).entries.takeLast(2).map { it.kind })
+        shown.setOutgoing(emptyList(), at = 3_100)
+        assertEquals(worked().entries.size, shown.of(worked()).entries.size)
+    }
+
+    @Test
+    fun `it says that it is being sent only when that takes long`() {
+        val shown = Shown()
+        shown.setOutgoing(sending(), at = 1_000)
+        assertEquals(EntryKind.User, shown.of(worked(), now = 1_000 + Shown.SLOW_MILLIS - 1).entries.last().kind)
+        assertEquals(EntryKind.Status, shown.of(worked(), now = 1_000 + Shown.SLOW_MILLIS).entries.last().kind)
         // What is composed holds the list of before, and must not put its line back.
-        val at = (0 until sending.size).first { sending[it] is StatusBlock }
-        assertTrue(sent.newest(at, sending[at]) === sent[at])
-        assertTrue(sent.newest(at + 50, sending[at]) === sending[at] && sent.newest(0, sending[at]) === sending[at])
-        assertEquals(sending.entries.last().key, sent.entries.last().key)
+        val before = shown.of(worked(), now = 9_000)
+        shown.setOutgoing(sending(tone = SendTone.Warning), at = 9_000)
+        val next = shown.of(worked(), now = 9_000)
+        val at = (0 until before.size).first { before[it] is StatusBlock }
+        assertTrue(next.newest(at, before[at]) === next[at] && next[at] !== before[at])
+        assertTrue(next.newest(at + 50, before[at]) === before[at] && next.newest(0, before[at]) === before[at])
+    }
+
+    @Test
+    fun `what goes on is said below a message that was just sent, and the work above it is over`() {
+        val list = timeline().apply(TestView(listOf(Make.user("1", "a"), Make.command("2", "x", "status" to "running")), runs = listOf(Make.run(status = "running"))), all).list
+        fun running(l: RenderList) = l.entries.mapNotNull { (it.blocks.firstOrNull() as? WorkBlock)?.work?.running }
+        val shown = Shown()
+        val said = running(shown.of(list)).single()
+        assertNull(shown.workAbove)
+        shown.setOutgoing(sending(), at = 1_000)
+        val sent = shown.of(list, now = 1_000)
+        assertEquals(said, shown.workAbove)
+        assertTrue(running(sent).isEmpty())
+        assertSame(sent.entries[1], shown.of(list, now = 1_001).entries[1])
+        // One that waits above the composer changes nothing in the thread.
+        shown.setOutgoing(emptyList(), at = 1_100)
+        shown.settle(setOf("msg-9"), before = 0)
+        shown.setOutgoing(sending(queues = true), at = 1_200)
+        assertEquals(listOf(said), running(shown.of(list, now = 1_200)))
+        assertNull(shown.workAbove)
+    }
+
+    @Test
+    fun `a message that waits for the run goes to the others that do`() {
+        val shown = Shown()
+        shown.setOutgoing(sending(queues = true))
+        assertEquals(worked().entries.size, shown.of(worked()).entries.size)
+        assertEquals(listOf("msg-9"), shown.queueing.map { it.id })
+        assertTrue(!shown.isSending)
         shown.setOutgoing(emptyList())
-        assertEquals(arrived.entries, shown.of(arrived).entries)
+        shown.settle(setOf("msg-9"), before = 0)
+        shown.of(worked())
+        assertTrue(shown.queueing.isEmpty())
+    }
+
+    @Test
+    fun `a glide closes without going past, and keeps its speed when more is added`() {
+        val g = Glide(17f)
+        g.add(300f)
+        var last = g.left
+        repeat(6) {
+            g.step(1 / 120f)
+            assertTrue(g.left < last && g.left > 0f)
+            last = g.left
+        }
+        val step = last.also { g.step(1 / 120f) } - g.left
+        g.add(100f)
+        val at = g.left
+        g.step(1 / 120f)
+        assertTrue(at - g.left > step)
+        var frames = 0
+        while (!g.isOver && frames < 200) {
+            g.step(1 / 120f)
+            assertTrue(g.left >= 0f)
+            frames++
+        }
+        assertTrue(frames in 20..70, "$frames frames")
+        g.add(900f, most = 400f)
+        assertEquals(400f, g.left)
     }
 
     // The tail

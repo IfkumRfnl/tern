@@ -1,6 +1,11 @@
 package dev.terncode.feature.composer.field
 
 import android.view.KeyEvent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,6 +17,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.placeCursorAtEnd
+import androidx.compose.foundation.text.input.then
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,24 +31,22 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.text.input.then
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import dev.terncode.design.components.Text
 import dev.terncode.design.press.PressLook
 import dev.terncode.design.press.tap
+import dev.terncode.design.tokens.Motion
 import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.Type
 
@@ -63,6 +67,8 @@ internal class FieldEvents(
     val room: () -> Int = { 0 },
     /** A tap on a chip of the draft: a quote or a context record. */
     val onChip: (DraftChip) -> Unit = {},
+    /** The words have just gone out: what stands in the empty field comes after them, and softly. */
+    val isJustSent: () -> Boolean = { false },
 )
 
 /** T3: the expanded editor shows four lines, then scrolls. */
@@ -112,13 +118,20 @@ private fun Placeholder(theme: Theme, text: String, events: FieldEvents, focused
         val room = events.room()
         val p = m.measure(c.copy(minWidth = 0, maxWidth = if (room > 0) minOf(room, c.maxWidth) else c.maxWidth))
         layout(p.width, p.height) { p.place(0, 0) }
-    }
+    }.comes(events)
     if (suggestion == null) return Text(text, Type.bodyL, theme.text.tertiary, within.clearAndSetSemantics { }, maxLines = 1)
     val said = "Suggested: $suggestion. A space uses it"
     Row(within.clearAndSetSemantics { contentDescription = said }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Text(oneLine(suggestion), Type.bodyL, theme.text.tertiary, Modifier.weight(1f, fill = false), maxLines = 1)
         if (focused) Text("Space to use", Type.labelS, theme.text.tertiary, maxLines = 1)
     }
+}
+
+@Composable
+private fun Modifier.comes(events: FieldEvents): Modifier {
+    val shown = remember { Animatable(if (events.isJustSent()) 0f else 1f) }
+    LaunchedEffect(shown) { if (shown.value < 1f) shown.animateTo(1f, tween(Motion.NAV_MS, delayMillis = 120, easing = Motion.ease)) }
+    return graphicsLayer { alpha = shown.value }
 }
 
 private fun oneLine(s: String) = s.replace(Regex("\\s+"), " ")

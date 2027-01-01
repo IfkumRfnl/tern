@@ -13,6 +13,7 @@ import dev.terncode.sync.SyncClock
 import dev.terncode.sync.SyncThread
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** What came out of a stream. */
@@ -88,9 +89,11 @@ class LinkRig(clockOf: (SyncThread) -> SyncClock = { it }) : AutoCloseable {
         }
     }
 
-    /** Everything that is on its way to the sync thread has arrived. */
+    /** Everything that is on its way to the sync thread has arrived. What came is decoded first, which takes long the first time. */
     fun settle() {
         Thread.sleep(150)
+        val decode = engine.decode as ThreadPoolExecutor
+        until("decoded") { decode.activeCount == 0 && decode.queue.isEmpty() }
         on { }
     }
 

@@ -289,6 +289,33 @@ class InboxTest {
     }
 
     @Test
+    fun `the likeliest threads are read before they are opened, one at a time and not while nobody looks`() {
+        val rig = rig()
+        var looks = false
+        val came = java.util.concurrent.CopyOnWriteArrayList<String>()
+        rig.backend.inbox.mayReadAhead = { looks }
+        rig.backend.inbox.cameAhead = { key, state -> if (state.data != null) came += key.threadId }
+        rig.live(PlayedMachine.row("a"), PlayedMachine.row("b", PlayedMachine.asks("r")), PlayedMachine.row("s", "\"settledOverride\":\"settled\",\"settledAt\":\"2026-06-20T00:00:00.000Z\""))
+        // The text of its request is read either way.
+        rig.until("asked for its text") { "b" in rig.played.threads }
+        rig.played.thread("b", PlayedMachine.window("b", request = "r"), PlayedMachine.SYNCED)
+        rig.until("left") { rig.played.threads.isEmpty() }
+        Thread.sleep(600)
+        assertEquals(listOf("b"), rig.played.subscribed.toList())
+        looks = true
+        rig.backend.inbox.cameBack()
+        rig.until("what asks for something comes first") { rig.played.subscribed.size == 2 && "b" in rig.played.threads }
+        assertEquals(setOf("b"), rig.played.threads.keys.toSet())
+        rig.played.thread("b", PlayedMachine.SYNCED)
+        rig.until("the next") { "a" in rig.played.threads }
+        rig.played.thread("a", PlayedMachine.window("a"), PlayedMachine.SYNCED)
+        rig.until("all are there and left") { came.toList() == listOf("b", "a") && rig.played.threads.isEmpty() }
+        rig.backend.inbox.cameBack()
+        Thread.sleep(600)
+        assertEquals(listOf("b", "b", "a"), rig.played.subscribed.toList(), "nothing is new, and the settled one waits to be opened")
+    }
+
+    @Test
     fun `a watcher that came before the machine gets the thread`() {
         val rig = rig()
         val thread = rig.onMain { LiveThread(rig.backend, key("t"), NoTails, isNew = false) }

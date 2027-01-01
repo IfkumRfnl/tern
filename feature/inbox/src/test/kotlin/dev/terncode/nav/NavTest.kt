@@ -138,7 +138,7 @@ class RegistryTest {
 class BackMotionTest {
     @Test
     fun `the numbers of the prototype`() {
-        assertEquals(ScreenPose(260f, 1f, 0f, 0f), BackMotion.aside(1000f))
+        assertEquals(ScreenPose(1000f), BackMotion.aside(1000f))
         val held = BackMotion.held(500f, 1000f)
         assertEquals(210f, held.x, 0.01f)
         assertEquals(0.92f, held.scale, 0.001f)
@@ -151,14 +151,21 @@ class BackMotionTest {
     fun `from the right edge everything goes the other way`() {
         val held = BackMotion.held(-500f, 1000f)
         assertEquals(-210f, held.x, 0.01f)
-        assertEquals(-750f, BackMotion.thrown(held, 1000f).x, 0.01f)
-        assertEquals(750f, BackMotion.thrown(BackMotion.held(10f, 1000f), 1000f).x, 0.01f)
+        assertEquals(-1000f, BackMotion.thrown(held, 1000f).x, 0.01f)
+        assertEquals(1000f, BackMotion.thrown(BackMotion.held(10f, 1000f), 1000f).x, 0.01f)
+    }
+
+    @Test
+    fun `the screen below goes along a little, and is back in its place when the one above has gone`() {
+        assertEquals(-240f, BackMotion.under(0f, 1000f), 0.01f)
+        assertEquals(0f, BackMotion.under(1000f, 1000f), 0.01f)
+        assertEquals(0f, BackMotion.under(-1000f, 1000f), 0.01f)
     }
 
     @Test
     fun `half way is half way`() {
         val mid = BackMotion.aside(100f).towards(BackMotion.Rest, 0.5f)
-        assertEquals(13f, mid.x, 0.01f)
-        assertEquals(0.5f, mid.alpha, 0.001f)
+        assertEquals(50f, mid.x, 0.01f)
+        assertEquals(1f, mid.alpha)
     }
 }

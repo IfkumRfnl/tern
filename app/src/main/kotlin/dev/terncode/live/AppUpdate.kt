@@ -102,7 +102,7 @@ internal class AppUpdate(private val app: Context, private val prefs: PrefsSourc
                 val release = files.known() ?: return@launch
                 val file = files.ready(release) ?: load(release, byHand = true) ?: return@launch
                 flow.value = State(release, Step.Installing, byHand = true)
-                if (!commit(app, file, quiet = false)) failed("Android did not take the update")
+                if (!commit(app, file, files.profile(file), quiet = false)) failed("Android did not take the update")
             } finally {
                 one.unlock()
             }
@@ -147,8 +147,8 @@ internal class AppUpdate(private val app: Context, private val prefs: PrefsSourc
         fun isSilent(app: Context): Boolean = Build.VERSION.SDK_INT >= 31 && app.packageManager.canRequestPackageInstalls() &&
             runCatching { app.packageManager.getInstallSourceInfo(app.packageName).installingPackageName }.getOrNull() == app.packageName
 
-        /** Hands [file] to Android, which ends the app when it has put it in. [quiet]: nobody is there to be asked. */
-        fun commit(app: Context, file: File, quiet: Boolean): Boolean = try {
+        /** Hands [file] to Android, which ends the app when it has put it in. [profile]: what it compiles then. [quiet]: nobody is there to be asked. */
+        fun commit(app: Context, file: File, profile: File?, quiet: Boolean): Boolean = try {
             val installer = app.packageManager.packageInstaller
             installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -158,10 +158,13 @@ internal class AppUpdate(private val app: Context, private val prefs: PrefsSourc
             }
             val id = installer.createSession(params)
             installer.openSession(id).use { session ->
-                session.openWrite("app", 0, file.length()).use { to ->
-                    file.inputStream().use { it.copyTo(to) }
+                fun put(name: String, from: File) = session.openWrite(name, 0, from.length()).use { to ->
+                    from.inputStream().use { it.copyTo(to) }
                     session.fsync(to)
                 }
+                put("base.apk", file)
+                // The form of it is that of Android 12 and later (scripts/release.sh).
+                if (profile != null && Build.VERSION.SDK_INT >= 31) put("base.dm", profile)
                 // Mutable: Android writes its answer into it. It names the receiver, which nobody else can call.
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 session.commit(PendingIntent.getBroadcast(app, id, Intent(app, UpdateAnswer::class.java).putExtra(QUIET, quiet), flags).intentSender)
@@ -192,6 +195,7 @@ class UpdateAnswer : BroadcastReceiver() {
             }
             else -> {
                 Log.w("tern", "update: status $status")
+                if (status != PackageInstaller.STATUS_FAILURE_ABORTED) AppUpdate.files(context).dropProfiles()
                 update?.failed(
                     when (status) {
                         PackageInstaller.STATUS_FAILURE_ABORTED -> ""
@@ -214,7 +218,7 @@ class UpdateJob : JobService() {
             // Not while a reply is read aloud or the machines are followed: that would end with the app.
             val me = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
             val isBusy = me.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
-            if (file != null && !isBusy && AppUpdate.isSilent(this)) AppUpdate.commit(this, file, quiet = true)
+            if (file != null && !isBusy && AppUpdate.isSilent(this)) AppUpdate.commit(this, file, files.profile(file), quiet = true)
             jobFinished(params, false)
         }, "tern-update").start()
         return true

@@ -1,5 +1,7 @@
-# What runs from the start to the first live inbox, compiled at install until M5 generates a profile on the phone. The rules
-# of the inbox and of the libraries under it are in :feature:inbox.
+# What Android compiles when the app is installed (from the .dm beside the APK, AppUpdate.kt) or in the night after: all of the
+# app, and what it runs on. What is not here is interpreted first, and every update begins anew. Names a folder, never a
+# feature: a new one must not be forgotten here. What a start runs is marked S here and in :feature:inbox.
+HPLdev/terncode/**->**(**)**
 HSPLdev/terncode/live/**->**(**)**
 HSPLdev/terncode/shell/**->**(**)**
 HSPLdev/terncode/store/**->**(**)**
@@ -8,3 +10,18 @@ HSPLdev/terncode/net/**->**(**)**
 HSPLdev/terncode/connect/**->**(**)**
 HSPLdev/terncode/protocol/**->**(**)**
 HSPLapp/cash/sqldelight/**->**(**)**
+# The profiles that come with Compose have what its own samples use.
+HPLandroidx/compose/**->**(**)**
+HPLandroidx/collection/**->**(**)**
+HPLandroidx/graphics/**->**(**)**
+HPLkotlin/**->**(**)**
+HPLkotlinx/**->**(**)**
+HPLokhttp3/**->**(**)**
+HPLokio/**->**(**)**
+Ldev/terncode/**;
+Landroidx/compose/**;
+Landroidx/collection/**;
+Lkotlin/**;
+Lkotlinx/**;
+Lokhttp3/**;
+Lokio/**;

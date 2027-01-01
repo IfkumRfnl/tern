@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -97,7 +98,7 @@ class ComposerLabActivity : ComponentActivity() {
             ComposerStart.pick(kind, put)
         }
 
-        override fun sent(message: OutgoingMessage) = Unit
+        override fun sent(message: OutgoingMessage, words: Offset?) = Unit
 
         override fun openChanges(request: ApprovalRequest) = overlays.toast("Opens the changes")
 

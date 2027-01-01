@@ -1,6 +1,7 @@
 package dev.terncode.protocol.frame
 
 import dev.terncode.protocol.json.JsonScan
+import dev.terncode.protocol.json.JsonScanException
 
 /** A server frame, identified by a scan of its outer keys. Values stay as slices of the frame text. */
 sealed interface ServerFrame {
@@ -27,12 +28,24 @@ sealed interface ServerFrame {
 }
 
 object Envelope {
-    fun parse(frame: String): ServerFrame {
+    /** One message of the socket: a frame, or an array of them, as a server sends those that waited for one another (T3 #69969). */
+    inline fun read(message: String, each: (ServerFrame) -> Unit) {
+        if (!message.startsWith('[')) return each(parse(message))
+        var isEmpty = true
+        JsonScan.forEachElement(message, 0) { start, _ ->
+            isEmpty = false
+            each(parse(message, start))
+        }
+        if (isEmpty) throw JsonScanException("no frame")
+    }
+
+    /** The frame that begins at [at]. */
+    fun parse(frame: String, at: Int = 0): ServerFrame {
         var tag: String? = null
         var requestId = ""
         var values = -1
         var exit = -1
-        JsonScan.forEachField(frame, 0) { ks, ke, vs, ve ->
+        JsonScan.forEachField(frame, at) { ks, ke, vs, ve ->
             when {
                 JsonScan.regionEquals(frame, ks, ke, "_tag") -> tag = JsonScan.plainString(frame, vs, ve)
                 JsonScan.regionEquals(frame, ks, ke, "requestId") -> requestId = scalar(frame, vs, ve)

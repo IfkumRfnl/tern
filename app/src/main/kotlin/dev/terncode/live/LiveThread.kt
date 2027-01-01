@@ -172,24 +172,45 @@ internal class LiveThread(private val backend: Backend, private val key: ThreadK
         val row = backend.inbox.row(key)
         val thread = latest.data?.thread
         val machine = backend.inbox.environment(env)
-        val isBehind = machine?.link?.status != LinkStatus.Offline && latest.status != ThreadStatus.Live && latest.status != ThreadStatus.Deleted
+        val isBehind = machine?.link?.status != LinkStatus.Offline && latest.status != ThreadStatus.Live && latest.status != ThreadStatus.Deleted &&
+            // There is nothing to be behind of yet.
+            !(isBeingMade && latest.data == null)
         return ThreadFrame(
-            thread?.title?.ifEmpty { null } ?: row?.title ?: "Thread", row?.project?.name ?: thread?.let { backend.projectName(env, it.projectId) }.orEmpty(),
+            thread?.title?.ifEmpty { null } ?: row?.title ?: NewTitles.title(key) ?: "Thread", row?.project?.name ?: thread?.let { backend.projectName(env, it.projectId) } ?: NewTitles.project(key).orEmpty(),
             MachineMark(machine?.name.orEmpty(), machine?.tint ?: 0, machine?.link?.online == true),
             workspace(thread?.branch ?: row?.marks?.branch.orEmpty()), thread?.let { it.pinnedAt != null } ?: (row?.place?.pinned == true), isBehind, orders.marks().let { it.copy(queue = it.queue + queue.marks(), canSend = queue.canSend(), ownTurn = queue.ownTurn(), resume = queue.resume()) },
         ).let { val retry = ThreadStatusWords.retry(backend, env); it.copy(behind = it.behind && retry == null, bars = bars.of(latest.data, it.dock.stop != null).let { b -> cards.setupLine?.let { s -> b.copy(lines = listOf(s) + b.lines) } ?: b }, linkNote = retry, origin = ThreadStatusWords.origin(backend, latest.data), unopened = if (latest.data == null) ThreadStatusWords.unopened(backend, env) else null, sideChats = ThreadStatusWords.sideChats(cards.sideChats), guest = ThreadStatusWords.guest(latest.data), handoff = beside.handoff(latest.data), workflow = beside.workflow) }
     }
 
+    @Volatile
+    private var isCaughtUp = false
+
+    override val isLatest: Boolean get() {
+        if (isCaughtUp || isBeingMade) return true
+        // Without the machine nothing better is coming.
+        if (backend.inbox.environment(env)?.link?.status != LinkStatus.Online) return true
+        val row = backend.inbox.row(key) ?: return true
+        return backend.latest.has(key, row.time.activityAt)
+    }
+
     override fun watch(watcher: ThreadWatcher): AutoCloseable {
         var isOver = false
         var handle: AutoCloseable? = null
+        isCaughtUp = false
         backend.on(env, {}) { machine ->
             if (isOver) return@on
             val from = System.nanoTime()
             var isFirst = true
             isBeingMade = isBeingMade || machine.commands(id).any { SentCommands.head(it)?.type.let { type -> type == "thread.create" || type == "thread.fork" } }
+            fun look() {
+                if (isOver || isCaughtUp) return
+                isCaughtUp = machine.hub.session(id)?.isCaughtUp == true
+                // One that nothing happened in says nothing.
+                if (!isCaughtUp) machine.sync.after(LOOK_MILLIS, ::look)
+            }
             handle = machine.hub.watch(id) { state, change ->
                 latest = state
+                isCaughtUp = isCaughtUp || machine.hub.session(id)?.isCaughtUp == true
                 orders.resolveLeft(machine)
                 beside.look(machine, state.data)
                 frameChanged()
@@ -200,9 +221,12 @@ internal class LiveThread(private val backend: Backend, private val key: ThreadK
                 }
                 if (state.status == ThreadStatus.Live) see(machine)
             }
+            look()
         }
         return AutoCloseable {
             isOver = true
+            // What is kept of it is as new as its row; not when the connection was lost meanwhile.
+            if (isCaughtUp && latest.status == ThreadStatus.Live) backend.inbox.row(key)?.let { backend.latest.put(key, it.time.activityAt) }
             backend.on(env, {}) { handle?.close() }
         }.also { synchronized(lock) { open += it } }
     }
@@ -517,4 +541,5 @@ private fun headOf(text: String): String = text.lineSequence().map { it.trim().t
 
 /** Of a reply that is quoted: its opening, and a few characters after it, as T3 keeps them (at most 8000 and 32). */
 private const val QUOTED = 2_000
+private const val LOOK_MILLIS = 50L
 private const val SIDE = 32

@@ -750,6 +750,7 @@ class dev.terncode.sync.thread.ThreadReducer
 class dev.terncode.sync.thread.ThreadResume
     new(dev.terncode.sync.thread.ThreadState, long, boolean)
 class dev.terncode.sync.thread.ThreadSession
+    boolean isCaughtUp()
     dev.terncode.sync.thread.ThreadResume close()
     dev.terncode.sync.thread.ThreadState getState()
     int getUnknownValues()

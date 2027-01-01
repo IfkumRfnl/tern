@@ -2,6 +2,8 @@
 // thread-work-log.tsx (`ThreadThinkingRow`) at bd8b92385, MIT, see NOTICE.
 package dev.terncode.feature.thread.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -40,6 +43,7 @@ import dev.terncode.design.icons.Icons
 import dev.terncode.design.icons.Tern
 import dev.terncode.design.press.PressLook
 import dev.terncode.design.press.tap
+import dev.terncode.design.tokens.Motion
 import dev.terncode.design.tokens.Radius
 import dev.terncode.design.tokens.Space
 import dev.terncode.design.tokens.Theme
@@ -72,6 +76,12 @@ internal fun LiveLine(theme: Theme, words: () -> String, since: Long, modifier: 
     }
 }
 
+@Composable
+internal fun LiveLineThere(model: ThreadModel) = DisposableEffect(model) {
+    model.liveLine(true)
+    onDispose { model.liveLine(false) }
+}
+
 /** Another step composes these words and nothing around them. */
 @Composable
 private fun LiveWords(theme: Theme, words: () -> String, modifier: Modifier) = Text(words(), Type.labelM, theme.text.secondary, modifier, maxLines = 1)
@@ -94,9 +104,13 @@ private fun Elapsed(theme: Theme, since: Long) {
 /** "Thinking", "Writing", "Waiting on 2 subagents", "Starting Claude": where no work group is that says what goes on. [after]: what stands above it. */
 @Composable
 internal fun LiveRowItem(theme: Theme, model: ThreadModel, row: LiveRow, after: EntryKind?) {
+    // It comes softly, and after the message that asked for it.
+    val shown = remember { Animatable(if (model.hasLiveLine) 1f else 0f) }
+    LiveLineThere(model)
+    LaunchedEffect(shown) { shown.animateTo(1f, tween(Motion.NAV_MS, if (model.flight.entry != null) AFTER_FLIGHT else 0, Motion.ease)) }
     LiveLine(
         theme, { row.text }, model.run?.since ?: 0,
-        Modifier.padding(top = EntryGaps.above(after, EntryKind.Work).dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        Modifier.covers(theme, model) { shown.value }.graphicsLayer { alpha = shown.value }.padding(top = EntryGaps.above(after, EntryKind.Work).dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     )
 }
 
@@ -135,6 +149,9 @@ private fun Modifier.sheen(light: Color): Modifier {
         }
     }
 }
+
+/** Milliseconds: the message has left the field by then. */
+private const val AFTER_FLIGHT = 140
 
 private const val SWEEP_NANOS = 1_100_000_000f
 private const val REST_MILLIS = 700L

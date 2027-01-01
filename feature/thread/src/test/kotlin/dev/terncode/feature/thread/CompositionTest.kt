@@ -72,7 +72,7 @@ class CompositionTest {
         val thread = timeline().apply(FakeThreads.view("queue").let { TestView(it.rows, it.runs) }, all).list
         val shown = Shown()
         thread.entries.filter { it.blocks[0] is WorkBlock }.forEach { shown.toggleGroup(it) }
-        shown.setOutgoing(listOf(Outgoing("o", "hello", line = SendLine("Not delivered", retry = "Retry", edit = true))))
+        shown.setOutgoing(listOf(Outgoing("o", "hello", line = SendLine("Not delivered", dev.terncode.feature.thread.view.SendTone.Bad, dev.terncode.feature.thread.view.SendMark.Failed, retry = "Retry", edit = true))))
         val rich = timeline().apply(
             TestView(
                 listOf(

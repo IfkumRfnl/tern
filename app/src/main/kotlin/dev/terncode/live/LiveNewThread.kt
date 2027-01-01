@@ -272,6 +272,7 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
         backend.prefs.began(ProjectRef(project.environmentId, project.projectId))
         val key = ThreadKey(project.environmentId, "thread-${UUID.randomUUID()}")
         val title = message.draft.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.let(::cutTitle) ?: message.attachments.firstOrNull()?.name?.let(::cutTitle) ?: "New thread"
+        NewTitles.put(key, title, backend.projectName(project.environmentId, project.projectId))
         workspace(project)?.let { workspace ->
             val files = backend.attachments.take(Drafts.NEW, message.id, message.attachments, key.environmentId, waits = true)
             val sent = named.copy(attachments = files)

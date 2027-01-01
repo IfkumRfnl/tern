@@ -23,7 +23,7 @@ internal fun ThreadModel.jumpOn() {
             follow.moved(-1f, Float.MAX_VALUE)
             landed = Landed(items.entries[step.entry].key, System.nanoTime())
             // T3 puts it a fifth of the way down (viewPosition 0.2).
-            list.requestScrollToItem(items.start(step.entry), -list.layoutInfo.viewportSize.height / LAND_FROM_TOP)
+            list.requestScrollToItem(items.start(step.entry), -list.layoutInfo.viewportEndOffset / LAND_FROM_TOP)
             readFollow()
         }
     }

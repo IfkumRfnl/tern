@@ -5,6 +5,7 @@ import dev.terncode.feature.composer.model.Attachment
 import dev.terncode.feature.composer.model.AttachmentKind
 import dev.terncode.feature.composer.model.Draft
 import dev.terncode.feature.composer.model.OutgoingMessage
+import dev.terncode.feature.composer.model.SendMode
 import dev.terncode.feature.composer.model.SendState
 import dev.terncode.sync.outbox.OutboxCommand
 import dev.terncode.sync.outbox.OutboxItem
@@ -20,7 +21,7 @@ class SendWeather(val isOnline: Boolean, val machine: String = "", val isLong: (
 /** The commands of one thread that are on their way, in the words of the composer (decisions 008 and 011). Pure; any thread. */
 object SentCommands {
     /** What a command was, read from its payload. */
-    class Head(val type: String, val requestId: String?, val text: String?, val decision: String? = null, val runId: String? = null, val attachments: List<Attachment> = emptyList())
+    class Head(val type: String, val requestId: String?, val text: String?, val decision: String? = null, val runId: String? = null, val attachments: List<Attachment> = emptyList(), val mode: SendMode = SendMode.Start)
 
     /** A payload never changes, so it is read once: by whoever hears of it, and not again by the main thread. */
     private val heads = object : LinkedHashMap<OutboxCommand, Optional<Head>>(64, 0.75f, true) {
@@ -42,8 +43,16 @@ object SentCommands {
 
     private fun read(payload: String): Head? = runCatching {
         val json: JsonElement = ServerCatalog.parse(payload)
-        Head(json.text("type") ?: return null, json.text("requestId"), json.text("text"), json.text("decision"), json.text("runId"), attachments(json.member("attachments")))
+        Head(json.text("type") ?: return null, json.text("requestId"), json.text("text"), json.text("decision"), json.text("runId"), attachments(json.member("attachments")), mode(json))
     }.getOrNull()
+
+    /** How the message was meant to be sent, as [Payloads] wrote it. */
+    private fun mode(json: JsonElement): SendMode = when {
+        json.member("dispatchMode")?.text("type") == "queue_after_active" -> SendMode.Queue
+        json.text("deliveryIntent") == "steer" -> SendMode.Steer
+        json.text("deliveryIntent") == "restart" -> SendMode.Restart
+        else -> SendMode.Start
+    }
 
     private fun attachments(json: JsonElement?): List<Attachment> = (json as? JsonArray).orEmpty().mapNotNull { a ->
         val id = a.text("id") ?: return@mapNotNull null
@@ -67,7 +76,7 @@ object SentCommands {
             val says = if (item.status == OutboxStatus.Queued && stopped != null) stopped else item
             val state = stateOf(says, weather) ?: return@mapNotNull null
             OutgoingMessage(
-                checkNotNull(item.command.messageId), Draft(head(item)?.text.orEmpty()), head(item)?.attachments.orEmpty(), state = state, interactionMode = interactionMode,
+                checkNotNull(item.command.messageId), Draft(head(item)?.text.orEmpty()), head(item)?.attachments.orEmpty(), state = state, interactionMode = interactionMode, mode = head(item)?.mode ?: SendMode.Start,
                 note = when (state) {
                     SendState.Refused -> says.refusal.orEmpty()
                     SendState.Waiting -> weather.machine

@@ -8,10 +8,10 @@ import androidx.compose.runtime.setValue
 
 /**
  * One place on the stack. [id] never comes twice, so a screen that is opened again is a new one. [shown] and [leaving]
- * are kept by the host while it moves the screen.
+ * are kept by the host while it moves the screen. [inPlace]: it takes the place of the one before it and does not move.
  */
 @Stable
-class BackEntry<T> internal constructor(val id: Int, val value: T) {
+class BackEntry<T> internal constructor(val id: Int, val value: T, val inPlace: Boolean = false) {
     /** It covers what is below it: it has arrived and no gesture holds it. */
     var settled by mutableStateOf(false)
 }
@@ -38,9 +38,9 @@ class BackStack<T>(root: T) {
     fun isLeaving(e: BackEntry<T>): Boolean = e in leaving
 
     /** Opens [value], unless it is what is in front already (a second tap on the same row). */
-    fun push(value: T): Boolean {
+    fun push(value: T, inPlace: Boolean = false): Boolean {
         if (top.value == value) return false
-        all += BackEntry(next++, value)
+        all += BackEntry(next++, value, inPlace)
         return true
     }
 

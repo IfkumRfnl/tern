@@ -1,5 +1,7 @@
 package dev.terncode.feature.thread.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,22 +14,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -40,10 +44,12 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.terncode.design.components.Button
 import dev.terncode.design.components.Text
 import dev.terncode.design.icons.Icons
+import dev.terncode.design.tokens.Motion
 import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.Type
 import dev.terncode.feature.thread.ThreadHost
@@ -51,8 +57,10 @@ import dev.terncode.feature.thread.ThreadModel
 import dev.terncode.feature.thread.historyLaidOut
 import dev.terncode.feature.thread.historyPulled
 import dev.terncode.feature.thread.historyScrolled
+import dev.terncode.feature.thread.model.BlockKey
 import dev.terncode.feature.thread.model.StatusLine
 import dev.terncode.feature.thread.view.ViewPhase
+import kotlinx.coroutines.delay
 
 /**
  * The timeline. Its end is at the bottom; older history comes in above without moving anything. [line]: a line that closes
@@ -64,6 +72,7 @@ internal fun ThreadList(theme: Theme, model: ThreadModel, bar: BarState, actions
     val kept = remember(model) { KeptHeight() }
     val moves = remember(model, bar, density) { Moves(model, bar, density) }
     Watch(model)
+    LaunchedEffect(model) { model.lift.run() }
     SpokenWords(model, host.aloud)
     val frame by model.source.frame.collectAsState()
     val lines = frame.bars.lines
@@ -74,8 +83,11 @@ internal fun ThreadList(theme: Theme, model: ThreadModel, bar: BarState, actions
         // Read here: other items are the one thing that composes the list again.
         model.version
         val items = model.items
+        // What comes after the screen was seen without it comes softly.
+        val there = remember(model) { Animatable(if (items.size > 0) 1f else 0f) }
+        LaunchedEffect(there, items.size > 0) { if (items.size > 0) there.animateTo(1f, tween(Motion.FADE_MS, easing = Motion.ease)) }
         // As in the official app, a thread that is shorter than the screen stands at the composer.
-        LazyColumn(Modifier.fillMaxSize().keepsEnd(model, kept), model.list, PaddingValues(top = top, bottom = 16.dp), verticalArrangement = Arrangement.Bottom) {
+        LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = there.value }.keepsEnd(model, kept), model.list, PaddingValues(top = top + ABOVE, bottom = 16.dp), verticalArrangement = Arrangement.Bottom) {
             items(items.size, { items[it].key }, { kindOf(items[it]) }) { i ->
                 // Of the first item: the list's items are the thread's blocks and nothing else.
                 if (i == 0) EarlierButton(theme, model)
@@ -83,11 +95,11 @@ internal fun ThreadList(theme: Theme, model: ThreadModel, bar: BarState, actions
                 val cell = remember(block.key) { model.cell(block) }
                 // The list that is composed is told of other items only: what is in them may be newer by now.
                 cell.show(model.newest(i, block))
-                Box(Modifier.lit(theme, model, block.key.entry)) { Item(theme, model, block, cell, actions) }
+                Box(Modifier.appears(model, cell).lit(theme, model, block.key.entry)) { Item(theme, model, block, cell, actions) }
             }
             model.live?.let { row -> if (items.size > 0) item(LIVE, LIVE) { LiveRowItem(theme, model, row, items.entries.last().kind) } }
-            if (items.size > 0 && handoff != null) item(HANDOFF, HANDOFF) { HandoffRow(theme, "Context handoff pending", handoff, bad = false, Modifier.padding(top = 8.dp)) }
-            if (items.size > 0) for (l in lines) item(LINE + l.key, LINE) { line(l) }
+            if (items.size > 0 && handoff != null) item(HANDOFF, HANDOFF) { HandoffRow(theme, "Context handoff pending", handoff, bad = false, Modifier.covers(theme, model).padding(top = 8.dp)) }
+            if (items.size > 0) for (l in lines) item(LINE + l.key, LINE) { Box(Modifier.covers(theme, model)) { line(l) } }
         }
         SelectionLayer(theme, model, actions)
         if (items.size == 0) {
@@ -157,11 +169,14 @@ private fun Modifier.fingers(model: ThreadModel): Modifier = pointerInput(model)
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val now = event.changes.count { it.pressed }
+            val isFirst = down == 0 && now > 0
             while (down < now) {
                 model.follow.fingerDown()
                 model.touched()
                 down++
             }
+            // What glides is held where the finger meets it.
+            if (isFirst) model.lift.hold().let { if (it > 0f) model.list.dispatchRawDelta(-it) }
             while (down > now) {
                 model.follow.fingerUp()
                 down--
@@ -173,19 +188,63 @@ private fun Modifier.fingers(model: ThreadModel): Modifier = pointerInput(model)
     }
 }
 
-/** When the keyboard or the dock takes room away, an end that was in sight stays in sight. Decided before the list is measured. */
+/**
+ * When the keyboard or the dock takes room away, an end that was in sight stays in sight. Decided before the list is measured.
+ * What else moves the entries while the end is followed is made good by the [Lift], so that they glide. The list is laid
+ * out [ABOVE] the screen too: that is where a lifted list comes from.
+ */
 private fun Modifier.keepsEnd(model: ThreadModel, kept: KeptHeight): Modifier {
     return layout { m, c ->
-        if (c.maxHeight != kept.height) {
-            if (kept.height >= 0 && model.follow.sticks) model.toEnd()
-            kept.height = c.maxHeight
+        val above = ABOVE.roundToPx()
+        model.lift.most = above + HEIGHT.toPx()
+        // Read here and not followed: the list is what is measured.
+        var grown = 0
+        Snapshot.withoutReadObservation {
+            if (c.maxHeight != kept.height) {
+                if (kept.height >= 0) grown = c.maxHeight - kept.height
+                if (kept.height >= 0 && model.follow.sticks) model.toEnd()
+                kept.height = c.maxHeight
+            }
+            kept.before(model.list.layoutInfo, c.maxWidth)
         }
-        val p = m.measure(c)
-        layout(p.width, p.height) { p.place(0, 0) }
+        val p = m.measure(Constraints(c.minWidth, c.maxWidth, c.maxHeight + above, c.maxHeight + above))
+        Snapshot.withoutReadObservation { model.measured(kept.movedUp(model.list.layoutInfo, c.maxWidth), grown) }
+        layout(p.width, c.maxHeight) { p.place(0, -above) }
     }
 }
 
-private class KeptHeight(var height: Int = -1)
+/** So much of the list is there above the screen. */
+internal val ABOVE = 200.dp
+
+/** Where the entries stood before a layout, measured from the end of the list: what the keyboard does to that is nothing. */
+private class KeptHeight(var height: Int = -1) {
+    private var width = -1
+    private val keys = ArrayList<Any>()
+    private val offsets = ArrayList<Int>()
+
+    fun before(info: LazyListLayoutInfo, wide: Int) {
+        keys.clear()
+        offsets.clear()
+        if (wide == width) for (i in info.visibleItemsInfo) {
+            keys += i.key
+            offsets += i.offset - info.viewportEndOffset
+        }
+        width = wide
+    }
+
+    /** How far the last entry that was there before and still is has gone up; null where none is. */
+    fun movedUp(info: LazyListLayoutInfo, wide: Int): Int? {
+        if (wide != width) return null
+        val now = info.visibleItemsInfo
+        for (i in now.indices.reversed()) {
+            val key = now[i].key
+            if (key !is BlockKey) continue
+            val at = keys.lastIndexOf(key)
+            if (at >= 0) return offsets[at] - (now[i].offset - info.viewportEndOffset)
+        }
+        return null
+    }
+}
 
 /** Moves of the list that came from the user's hand, and what is left of them in a fling. */
 private class Moves(private val model: ThreadModel, private val bar: BarState, private val density: Float) : NestedScrollConnection {

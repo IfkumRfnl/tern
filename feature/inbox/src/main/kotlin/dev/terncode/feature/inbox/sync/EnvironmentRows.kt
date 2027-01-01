@@ -329,6 +329,12 @@ class EnvironmentRows(val environmentId: String, private val driver: (instanceId
 
     data class Wanted(val threadId: String, val requestId: String)
 
+    /** The rows that are most likely opened next: those that ask for something, then what is new, then the latest. */
+    fun likeliest(most: Int): List<InboxRow> = rows.values
+        .filter { it.bucket != Bucket.Snoozed && it.bucket != Bucket.Settled }
+        .sortedWith(compareBy<InboxRow> { if (it.bucket == Bucket.NeedsYou) 0 else if (it.place.unread) 1 else 2 }.thenByDescending { it.time.activityAt })
+        .take(most)
+
     private companion object {
         const val MOST_PULLS = 500
     }

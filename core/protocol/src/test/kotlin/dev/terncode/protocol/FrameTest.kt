@@ -27,6 +27,16 @@ class FrameTest {
         assertTrue(frames > 300) { "only $frames frames" }
     }
 
+    /** What T3 servers since #69969 do with those that wait for one another. */
+    @Test
+    fun `frames in an array are read like single ones, in their order`() {
+        val texts = Fixtures.sessions().flatMap { Fixtures.entries("sessions/$it.jsonl") }.filter { it.incoming }.mapNotNull { it.text }.take(60)
+        val frames = ArrayList<ServerFrame>()
+        Envelope.read(texts.joinToString(",", "[", "]")) { frames += it }
+        assertEquals(texts.size, frames.size)
+        texts.zip(frames).forEach { (text, frame) -> check(frame, Json.parseToJsonElement(text).jsonObject) }
+    }
+
     private fun check(frame: ServerFrame, tree: JsonObject) = when (tree.str("_tag")) {
         "Chunk" -> {
             frame as ServerFrame.Chunk

@@ -8,11 +8,12 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -21,14 +22,16 @@ import dev.terncode.design.overlay.MenuAlign
 import dev.terncode.design.overlay.MenuItem
 import dev.terncode.design.overlay.MenuPlace
 import dev.terncode.design.overlay.Overlays
-import dev.terncode.feature.composer.field.ComposerText
-import dev.terncode.feature.composer.field.FieldText
+import dev.terncode.design.page.Choice
+import dev.terncode.design.page.choose
 import dev.terncode.feature.composer.field.AttachLimits
+import dev.terncode.feature.composer.field.ComposerText
+import dev.terncode.feature.composer.field.DraftChips
+import dev.terncode.feature.composer.field.FieldText
 import dev.terncode.feature.composer.field.KeyPaste
 import dev.terncode.feature.composer.field.PastedKeys
 import dev.terncode.feature.composer.field.PastedText
 import dev.terncode.feature.composer.field.SpokenWords
-import dev.terncode.feature.composer.field.DraftChips
 import dev.terncode.feature.composer.model.ApprovalRequest
 import dev.terncode.feature.composer.model.Attachment
 import dev.terncode.feature.composer.model.CommandDoes
@@ -43,28 +46,26 @@ import dev.terncode.feature.composer.model.ForkCommand
 import dev.terncode.feature.composer.model.Mention
 import dev.terncode.feature.composer.model.OutgoingMessage
 import dev.terncode.feature.composer.model.RequestAnswer
-import dev.terncode.feature.composer.model.redirectMode
-import dev.terncode.feature.composer.model.redirected
-import dev.terncode.feature.composer.model.SendChoice
-import dev.terncode.feature.composer.model.SendMode
 import dev.terncode.feature.composer.model.SecretGiven
 import dev.terncode.feature.composer.model.SecretKept
+import dev.terncode.feature.composer.model.SendChoice
+import dev.terncode.feature.composer.model.SendMode
 import dev.terncode.feature.composer.model.Skill
 import dev.terncode.feature.composer.model.kept
 import dev.terncode.feature.composer.model.mentionOf
+import dev.terncode.feature.composer.model.redirectMode
+import dev.terncode.feature.composer.model.redirected
 import dev.terncode.feature.composer.model.sendChoices
 import dev.terncode.feature.composer.model.sendMode
 import dev.terncode.feature.composer.model.trimMessageText
 import dev.terncode.feature.composer.model.wireText
-import dev.terncode.design.page.Choice
-import dev.terncode.design.page.choose
 import dev.terncode.feature.composer.search.Suggestion
 import dev.terncode.feature.composer.search.Trigger
 import dev.terncode.feature.composer.search.TriggerKind
 import dev.terncode.feature.composer.search.fileLink
+import dev.terncode.feature.composer.search.menuTrigger
 import dev.terncode.feature.composer.search.modelMention
 import dev.terncode.feature.composer.search.suggestions
-import dev.terncode.feature.composer.search.menuTrigger
 import dev.terncode.feature.composer.settings.RunControl
 import dev.terncode.sync.outbox.OutboxLimits
 import java.util.Locale
@@ -81,6 +82,10 @@ internal class AnswerMode(val label: String, val draft: Draft, val onAnswer: (St
 
 /** A file of a queued message being edited. */
 data class QueuedFile(val id: String, val name: String)
+
+/** When a message went out of a field, of whichever screen: a new thread's composer takes over from the one that started it. */
+private var sentAt = 0L
+private const val JUST_NANOS = 500_000_000L
 
 /** What the composer holds and what its controls do. One per thread on screen. Main thread. */
 @Stable
@@ -253,6 +258,12 @@ class ComposerControl(
         if (mode.edits != null) store.send(ComposerAction.EditQueued(null))
     }
 
+    /** Where the words stand in the window; set by the field. */
+    internal var wordsAt: () -> Offset? = { null }
+
+    /** The field is empty because its words have just gone out. */
+    internal val isJustSent: Boolean get() = System.nanoTime() - sentAt < JUST_NANOS
+
     /** A tap on send. [mode] null follows the run and the user's setting. */
     internal fun send(mode: SendMode? = null) {
         if (heedDiscard()) return
@@ -286,6 +297,9 @@ class ComposerControl(
             newId(), draft(), attachments.toList(), if (approval != null) redirectMode(state.activity) else mode ?: sendMode(state.activity),
             interactionMode = state.thread.interactionMode,
         )
+        val stood = wordsAt()
+        sentAt = System.nanoTime()
+        host.leaves()
         // Empty before the message is handed over: a second tap has nothing to send.
         editor.set("")
         mentions = emptyList()
@@ -293,7 +307,7 @@ class ComposerControl(
         store.send(ComposerAction.SaveDraft(Draft()))
         // A new thread is started by its screen, with the same message.
         if (!state.isNew) store.send(if (approval != null) ComposerAction.Redirect(approval, message) else ComposerAction.Send(message))
-        host.sent(message)
+        host.sent(message, stood)
         // What went along is in no field any more, also not for a tap that comes before the next frame.
         store.refresh()
     }

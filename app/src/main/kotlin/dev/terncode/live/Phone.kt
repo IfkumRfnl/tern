@@ -23,6 +23,7 @@ import dev.terncode.feature.voice.VoiceChoices
 import dev.terncode.design.tokens.PhoneAccent
 import dev.terncode.feature.settings.Prefs
 import dev.terncode.feature.thread.ThreadChoices
+import dev.terncode.feature.thread.ThreadTails
 import dev.terncode.feature.thread.ToolVisibility
 import dev.terncode.feature.thread.sync.TAIL_VERSION
 import dev.terncode.feature.thread.view.StoredTail
@@ -127,6 +128,7 @@ internal class Phone(private val app: Context) {
      */
     fun connect() {
         if (!isStarted.compareAndSet(false, true)) return
+        readAhead()
         Thread({
             traceSection("tern start") {
                 try {
@@ -185,6 +187,24 @@ internal class Phone(private val app: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch { backend.prefs.prefs.collect(::choose) }
         Vitals(backend, CoroutineScope(SupervisorJob() + Dispatchers.Default)) { all -> quiet.execute { UsageWidget.show(app, all) } }.follow()
         BranchPulls(backend, CoroutineScope(SupervisorJob() + Dispatchers.Default)).follow()
+    }
+
+    /** The latest of the threads that are likely opened next is ready for their first frame ([ReadAhead]). */
+    private fun readAhead() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        backend.inbox.mayReadAhead = { backend.inFront.value && (manager?.activeNetwork == null || !manager.isActiveNetworkMetered) }
+        backend.inbox.cameAhead = { key, state ->
+            val at = backend.inbox.row(key)?.time?.activityAt
+            scope.launch {
+                try {
+                    ThreadTails.of(state, key.threadId)?.let { tails(key).write(it) }
+                    if (at != null) backend.latest.put(key, at)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "read ahead: ${e.javaClass.name}")
+                }
+            }
+        }
     }
 
     private fun watchNetwork() {

@@ -186,6 +186,7 @@ internal class Backend(private val ports: BackendPorts) {
     val contexts = ContextDesk(keep)
     val workspaces = WorkspaceCatalogs(::calls)
     val attachments: AttachDesk = AttachDesk(AttachPorts(File(ports.folder, "attached"), ::onFiles, ::on, ::notice, ports.prepare, launch = { unsent.state(it) }, isGone = ::isGone, later = ::later, refused = ::fileRefused, taken = { env, message, a, file -> pictures.keep(env, AttachmentMark.sentName(message, a.name, a.size), file) }))
+    val latest = LatestKept()
     val inbox = LiveInbox(lane, ::on, ::keepMachines, { id, on -> engineIo { quietly { MachineSwitch.switch(this, id, on) } } }, ::notice, folds = WholeFile(File(ports.folder, "folds")), grouped = WholeFile(File(ports.folder, "grouped")))
     /** For files: a provider may be slow, and a picture takes room while it is read. */
     private val filePool = ThreadPoolExecutor(2, 2, 10, TimeUnit.SECONDS, LinkedBlockingQueue()) { Thread(it, "tern-files").apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
@@ -619,6 +620,7 @@ internal class Backend(private val ports: BackendPorts) {
         isForeground = true
         isToRest = false
         front.value = true
+        inbox.cameBack()
         if (isBroken) openAgain(0)
         val away = System.nanoTime() - leftAt
         if (leftAt == 0L || away < STALE_NANOS) return wake()

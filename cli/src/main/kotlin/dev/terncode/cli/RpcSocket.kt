@@ -109,7 +109,11 @@ class RpcSocket(private val http: OkHttpClient, private val url: HttpUrl, privat
     private fun receive(message: String) {
         lastFrameAt = System.nanoTime()
         tap.frame('<', message)
-        when (val frame = Envelope.parse(joiner.accept(message) ?: return)) {
+        Envelope.read(joiner.accept(message) ?: return, ::take)
+    }
+
+    private fun take(frame: ServerFrame) {
+        when (frame) {
             is ServerFrame.Chunk -> {
                 val call = calls[frame.requestId] ?: return
                 call.chunks.incrementAndGet()

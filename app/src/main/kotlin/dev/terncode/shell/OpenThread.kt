@@ -7,6 +7,7 @@ import dev.terncode.feature.composer.model.ComposerAction
 import dev.terncode.feature.composer.model.ComposerSource
 import dev.terncode.feature.composer.model.ComposerState
 import dev.terncode.feature.composer.model.OutgoingMessage
+import dev.terncode.feature.composer.model.SendMode
 import dev.terncode.feature.composer.model.SendState
 import dev.terncode.feature.composer.model.sendLine
 import dev.terncode.feature.inbox.model.ThreadKey
@@ -113,7 +114,7 @@ internal class ThreadComposer(private val id: String, private val base: Composer
     private fun mine(s: ComposerState) = s.copy(id = id, isNew = false)
 
     private fun marks(s: ComposerState): List<Outgoing> = s.outgoing.map { m ->
-        Outgoing(m.id, m.draft.text, m.attachments.map { AttachmentMark(it.id, it.name, it.kind == AttachmentKind.Image, AttachmentMark.sentName(m.id, it.name, it.size)) }, lineOf(m), isUploading = m.state == SendState.Sending && m.note != null)
+        Outgoing(m.id, m.draft.text, m.attachments.map { AttachmentMark(it.id, it.name, it.kind == AttachmentKind.Image, AttachmentMark.sentName(m.id, it.name, it.size)) }, lineOf(m), isUploading = m.state == SendState.Sending && m.note.isNotEmpty(), queues = m.mode == SendMode.Queue)
     }
 
     private fun lineOf(m: OutgoingMessage): SendLine? {

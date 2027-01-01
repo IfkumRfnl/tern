@@ -81,7 +81,11 @@ private class Items : ItemLookUpsUnderTest {
     private val rig = LinkRig { HeldClock(it) }
     private val socket = rig.open() as RpcSocket
 
-    override fun ask(itemId: String, done: (String?) -> Unit) = rig.on { rig.link.turnItem("t", itemId) { done(it?.id) } }
+    override fun ask(itemId: String, done: (String?) -> Unit) {
+        val before = requests(itemId).size
+        rig.on { rig.link.turnItem("t", itemId) { done(it?.id) } }
+        rig.until("asked") { requests(itemId).size > before }
+    }
 
     override fun timeOut() = (rig.clock as HeldClock).runAll()
 
@@ -89,8 +93,10 @@ private class Items : ItemLookUpsUnderTest {
 
     override fun answer(itemId: String) {
         for (request in requests(itemId)) {
+            val before = socket.received
             val item = """{"id":"$itemId","threadId":"t","ordinal":1,"status":"completed","updatedAt":"x","type":"assistant_message","messageId":"m","text":"x","streaming":false}"""
             rig.peer().send("""{"_tag":"Exit","requestId":${request.getValue("id")},"exit":{"_tag":"Success","value":{"item":$item}}}""")
+            rig.until("answered") { socket.received > before }
         }
     }
 

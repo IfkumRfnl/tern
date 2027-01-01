@@ -4,8 +4,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.terncode.feature.composer.model.Attachment
+import androidx.compose.ui.geometry.Offset
 import dev.terncode.feature.composer.model.ApprovalRequest
+import dev.terncode.feature.composer.model.Attachment
 import dev.terncode.feature.composer.model.ComposerAction
 import dev.terncode.feature.composer.model.ComposerSource
 import dev.terncode.feature.composer.model.ComposerState
@@ -64,8 +65,11 @@ interface ComposerHost {
     /** `/usage-limits` alone: the provider's limits are shown here, not asked of the agent (T3 ComposerUsageLimits). False: not here. */
     fun openUsage(): Boolean = false
 
-    /** The message is on its way: the thread scrolls to it, a new thread opens. */
-    fun sent(message: OutgoingMessage)
+    /** A message leaves: the field is emptied next, and then [sent] has the message. */
+    fun leaves() = Unit
+
+    /** The message is on its way: the thread scrolls to it, a new thread opens. [words]: where its first line stood in the field, in the window. */
+    fun sent(message: OutgoingMessage, words: Offset?)
 
     fun openChanges(request: ApprovalRequest)
 

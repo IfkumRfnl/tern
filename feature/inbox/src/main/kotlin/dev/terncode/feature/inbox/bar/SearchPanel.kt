@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,8 +27,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.terncode.design.components.Avatar
@@ -45,24 +47,28 @@ import dev.terncode.feature.inbox.row.tint
 import dev.terncode.feature.inbox.search.SearchFilter
 import dev.terncode.feature.inbox.search.SearchResult
 
-/** `.spanel`: results that grow upward from the field, filters in between. Covers the list. */
+/** `.spanel`: results that grow upward from the field, filters in between. It comes over the list, and goes from over it as it was. */
 @Composable
 internal fun SearchPanel(state: InboxState, search: SearchState, ctx: RowContext, onPick: (SearchResult) -> Unit, modifier: Modifier) {
     val shown = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { shown.animateTo(1f, tween(Motion.FADE_MS, easing = Motion.ease)) }
+    LaunchedEffect(search.open) { shown.animateTo(if (search.open) 1f else 0f, tween(Motion.FADE_MS, easing = Motion.ease)) }
+    val isThere by remember { derivedStateOf { search.open || shown.value > 0f } }
+    if (!isThere) return
+    // While it goes it stays as it was: the words are gone from the field by then.
+    val isUntyped = search.typed.text.isEmpty()
+    val last = remember { booleanArrayOf(true) }
+    SideEffect { if (search.open) last[0] = isUntyped }
     Column(
         modifier
             .fillMaxSize()
+            .graphicsLayer { alpha = shown.value }
             .surface(ctx.theme.bg.base)
             // The list under it gets no touches.
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-            .graphicsLayer {
-                alpha = shown.value
-                translationY = (1f - shown.value) * 12.dp.toPx()
-            },
+            .then(if (search.open) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } } else Modifier)
+            .graphicsLayer { if (search.open) translationY = (1f - shown.value) * 12.dp.toPx() },
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.BottomCenter) { Results(search, ctx, messageSearch(state, search), onPick) }
-        if (search.typed.text.isEmpty() && search.recent.isNotEmpty()) Recent(ctx.theme, search)
+        if ((if (search.open) isUntyped else last[0]) && search.recent.isNotEmpty()) Recent(ctx.theme, search)
         Filters(ctx.theme, state, search)
     }
 }

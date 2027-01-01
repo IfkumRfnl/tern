@@ -63,18 +63,33 @@ internal class Engine(private val source: ThreadSource, private val renderer: Re
         if (before == null) TextThread.handler.post { render() }
     }
 
+    private var waitsSince = 0L
+
+    /**
+     * Nothing is on screen, and what could be is known to be old: its end is not where the thread ends by now. The latest
+     * mostly comes within a moment, so the thread opens with that; on a slow line, with what there is. [then] asks again.
+     */
+    private fun waits(then: () -> Unit): Boolean {
+        if (last != null || source.isLatest) return false
+        val now = System.nanoTime() / 1_000_000
+        if (waitsSince == 0L) waitsSince = now
+        if (now - waitsSince >= WAIT_MILLIS) return false
+        TextThread.handler.postDelayed(then, LOOK_MILLIS)
+        return true
+    }
+
     /** The first frame: nothing is parsed, and only what it shows is laid out. */
     private fun tail() {
         // A view that is there already is better.
-        if (pending.get() != null || closed) return
+        if (pending.get() != null || last != null || closed || waits(::tail)) return
         val list = source.tails.read()?.let { TailCodec.decode(it) } ?: return
         timeline.startFrom(list)
         publish(Rendered(list, ViewPhase.Cached))
     }
 
     private fun render() {
+        if (closed || pending.get() == null || waits(::render)) return
         val p = pending.getAndSet(null) ?: return
-        if (closed) return
         sequence = p.view.sequence
         publish(timeline.apply(p.view, p.changes, FIRST_TEXT))
         if (timeline.hasRest) TextThread.handler.post { rest() }
@@ -113,10 +128,12 @@ internal class Engine(private val source: ThreadSource, private val renderer: Re
         for (block in b.blocks) if (block.drawn == null && block.key in drawn) renderer.prepare(block)
     }
 
-    private companion object {
+    companion object {
         /** Characters that are parsed before the first frame, and at a time after it. */
         const val FIRST_TEXT = 24_000
-        const val SLICE = 96_000
-        const val NEAR_END = 6
+        private const val WAIT_MILLIS = 800L
+        private const val LOOK_MILLIS = 30L
+        private const val SLICE = 96_000
+        private const val NEAR_END = 6
     }
 }

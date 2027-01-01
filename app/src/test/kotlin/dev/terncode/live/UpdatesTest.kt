@@ -25,6 +25,7 @@ class UpdatesTest {
             when {
                 url.path.endsWith("/latest/download/update.json") -> WebFetch.Fetched("", null, moved = "https://files.example.org/update.json")
                 url.path.endsWith("/update.json") -> WebFetch.Fetched("application/octet-stream", says.byteInputStream())
+                url.path.endsWith("/v0.2.0/tern-code-0.2.0.dm") -> WebFetch.Fetched("application/octet-stream", "profile".byteInputStream())
                 url.path.endsWith("/v0.2.0/tern-code-0.2.0.apk") -> WebFetch.Fetched("application/octet-stream", sends.byteInputStream())
                 else -> null
             }
@@ -32,8 +33,27 @@ class UpdatesTest {
         isPublic = { true },
     ))
 
-    private fun json(version: String = "0.2.0", code: Int = 200, sha256: String = java.security.MessageDigest.getInstance("SHA-256").digest(apk.toByteArray()).joinToString("") { "%02x".format(it) }) =
-        """{"version":"$version","code":$code,"size":${apk.length},"sha256":"$sha256"}"""
+    private fun hash(text: String) = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun json(version: String = "0.2.0", code: Int = 200, sha256: String = hash(apk), more: String = "") =
+        """{"version":"$version","code":$code,"size":${apk.length},"sha256":"$sha256"$more}"""
+
+    @Test
+    fun `what Android compiles comes with the app, and the app comes without it too`() {
+        says = json(more = ",\"profile\":{\"size\":7,\"sha256\":\"${hash("profile")}\"}")
+        val updates = updates(100)
+        assertTrue(updates.ask())
+        val file = checkNotNull(updates.load(checkNotNull(updates.known())))
+        assertEquals("profile", updates.profile(file)?.readText())
+        updates.dropProfiles()
+        assertNull(updates.profile(file))
+        assertEquals(file, updates.ready(checkNotNull(updates.known())))
+        says = json(more = ",\"profile\":{\"size\":7,\"sha256\":\"$sha\"}")
+        assertTrue(updates.ask())
+        file.delete()
+        assertEquals(apk, updates.load(checkNotNull(updates.known()))?.readText())
+        assertNull(updates.profile(file), "not what was meant")
+    }
 
     @Test
     fun `a newer version is known, comes whole and is gone once it runs`() {

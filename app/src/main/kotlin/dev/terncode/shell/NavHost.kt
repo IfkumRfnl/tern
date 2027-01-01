@@ -49,6 +49,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val HeldRadius = 32.dp
@@ -82,7 +83,7 @@ internal fun NavHost(theme: Theme, stack: BackStack<Destination>, state: PaneSta
                             val p = m.measure(c)
                             layout(p.width, p.height) { p.place(0, 0) }
                         }
-                        .pose(theme, moves, entry) { panes.wide && stack.entries.firstOrNull() === entry }
+                        .pose(theme, moves, entry, { panes.wide }) { panes.wide && stack.entries.firstOrNull() === entry }
                         .blockedIf(stack.isLeaving(entry)),
                 ) { CompositionLocalProvider(LocalPaneWidth provides pane.width) { screen(entry.value) } }
             }
@@ -132,9 +133,9 @@ private fun Modifier.blockedIf(leaving: Boolean): Modifier = if (!leaving) this 
     }
 }
 
-private fun <T> Modifier.pose(theme: Theme, moves: Moves<T>, entry: BackEntry<T>, isList: () -> Boolean): Modifier = graphicsLayer {
+private fun <T> Modifier.pose(theme: Theme, moves: Moves<T>, entry: BackEntry<T>, isWide: () -> Boolean, isList: () -> Boolean): Modifier = graphicsLayer {
     val p = moves.pose(entry)
-    translationX = p.x
+    translationX = p.x + if (isWide()) 0f else moves.under(entry)
     scaleX = p.scale
     scaleY = p.scale
     alpha = p.alpha
@@ -163,7 +164,7 @@ internal class Moves<T>(private val stack: BackStack<T>, private val scope: Coro
 
     /** A new screen is at its starting point in the first frame that draws it. */
     fun pose(e: BackEntry<T>): ScreenPose =
-        poses[e.id] ?: if (e.settled || stack.entries.firstOrNull() === e) BackMotion.Rest else BackMotion.aside(width)
+        poses[e.id] ?: if (e.settled || e.inPlace || stack.entries.firstOrNull() === e) BackMotion.Rest else BackMotion.aside(width)
 
     /** How dark the screen below a moving one is. */
     fun dimOver(e: BackEntry<T>): Float {
@@ -171,9 +172,20 @@ internal class Moves<T>(private val stack: BackStack<T>, private val scope: Coro
         return stack.entries.getOrNull(i + 1)?.let { poses[it.id]?.dim } ?: 0f
     }
 
+    /** What the movement of the screen above does to this one. */
+    fun under(e: BackEntry<T>): Float {
+        val above = stack.entries.getOrNull(stack.entries.indexOf(e) + 1) ?: return 0f
+        return if (above.inPlace || above.settled) 0f else BackMotion.under(pose(above).x, width)
+    }
+
     suspend fun enter(e: BackEntry<T>) {
         if (e.settled || stack.isLeaving(e)) return
-        run(e, BackMotion.Rest, BackMotion.ENTER_MS) { if (!stack.isLeaving(e)) e.settled = true }?.join()
+        if (e.inPlace) {
+            delay(BackMotion.IN_PLACE_MS.toLong())
+            if (!stack.isLeaving(e)) e.settled = true
+            return
+        }
+        run(e, BackMotion.Front, BackMotion.ENTER_MS) { if (!stack.isLeaving(e)) e.settled = true }?.join()
     }
 
     fun held(event: BackEventCompat) {

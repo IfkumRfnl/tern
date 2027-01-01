@@ -106,6 +106,17 @@ class SocketTest {
     }
 
     @Test
+    fun `several messages in one frame are taken one by one`() {
+        rig.open()
+        val sink = subscribe()
+        val id = idOf(Flags.THREAD)
+        rig.peer().send("""[${chunk(id, event(1))},{"_tag":"Pong"},${chunk(id, event(2), event(3))}]""")
+        rig.until("all values") { sink.values.size == 3 }
+        rig.until("both acknowledged") { rig.peer().count("Ack") == 2 }
+        assertEquals(listOf("opened"), rig.events.toList())
+    }
+
+    @Test
     fun `a chunk is acknowledged when it was applied, not when it came`() {
         rig.open()
         val sink = subscribe()

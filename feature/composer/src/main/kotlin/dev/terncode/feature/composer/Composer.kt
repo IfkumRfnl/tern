@@ -1,6 +1,9 @@
 package dev.terncode.feature.composer
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,15 +24,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -51,6 +60,7 @@ import dev.terncode.design.overlay.Anchor
 import dev.terncode.design.overlay.anchor
 import dev.terncode.design.press.PressLook
 import dev.terncode.design.press.tap
+import dev.terncode.design.tokens.Motion
 import dev.terncode.design.tokens.PressAlpha
 import dev.terncode.design.tokens.Radius
 import dev.terncode.design.tokens.Theme
@@ -161,6 +171,7 @@ private fun Card(theme: Theme, control: ComposerControl, hearing: Hearing?, open
                 onEscape = { control.offers.isNotEmpty().also { if (it) control.dismissOffers() } },
                 onPaste = control::pasted,
                 onChip = control::openChip,
+                isJustSent = { control.isJustSent },
             )
         }
         val isEmpty by remember(control) { derivedStateOf { control.editor.text.isEmpty() } }
@@ -175,7 +186,7 @@ private fun Card(theme: Theme, control: ComposerControl, hearing: Hearing?, open
         EditorRow(
             shape, control.focused,
             field = {
-                Box(contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.onPlaced { at -> control.wordsAt = { if (at.isAttached) at.positionInRoot() else null } }, contentAlignment = Alignment.CenterStart) {
                     val speaks = hearing?.isOn == true
                     ComposerField(theme, control.editor, if (speaks) "" else hint, control.focusRound, events, Modifier, laidOut)
                     if (speaks && isEmpty) HeardInField(theme, hearing) { shape.compactWidth }
@@ -322,55 +333,6 @@ private fun ModelChip(theme: Theme, run: RunControl, openRun: () -> Unit) {
     SplitChip(theme, brand, first, second, Modifier.anchor(at), marks, run.models.badges[model.key.instanceId], ring = theme.bar)
 }
 
-/** T3's danger "Stop agent" in the place of Send while a run goes on and nothing is typed. */
-@Composable
-private fun ResumeButton(theme: Theme, resumer: Resumer) {
-    val fill = if (resumer.busy) theme.stroke.subtle else theme.accent.fill
-    val ink = if (resumer.busy) theme.text.tertiary else theme.accent.onFill
-    Box(
-        Modifier
-            .clickable(enabled = !resumer.busy, role = Role.Button) { resumer.resume() }
-            .semantics {
-                contentDescription = if (resumer.busy) "Continuing" else "Continue"
-                if (resumer.busy) disabled()
-            }
-            .size(48.dp),
-        Alignment.Center,
-    ) {
-        Spacer(
-            Modifier.size(DISC).surface(fill, radius = DISC / 2).drawBehind {
-                val glyph = 18.dp
-                val edge = (size.width - glyph.toPx()) / 2
-                drawIcon(Icons.Play, ink, Offset(edge, edge), glyph)
-            },
-        )
-    }
-}
-
-@Composable
-private fun StopButton(theme: Theme, stopper: Stopper) {
-    // Quieter than T3's solid danger: a red tint and a red square, so the bar does not shout while the agent works.
-    val fill = if (stopper.busy) theme.stroke.subtle else theme.status.subtle.danger
-    val ink = if (stopper.busy) theme.text.tertiary else theme.status.danger
-    Box(
-        Modifier
-            .clickable(enabled = !stopper.busy, role = Role.Button) { stopper.stop() }
-            .semantics {
-                contentDescription = if (stopper.busy) "Stopping" else "Stop agent"
-                if (stopper.busy) disabled()
-            }
-            .size(48.dp),
-        Alignment.Center,
-    ) {
-        Spacer(
-            Modifier.size(DISC).surface(fill, radius = DISC / 2).drawBehind {
-                val side = 11.dp.toPx()
-                drawRoundRect(ink, Offset((size.width - side) / 2, (size.height - side) / 2), Size(side, side), CornerRadius(2.5.dp.toPx()))
-            },
-        )
-    }
-}
-
 /** Send and Stop: a disc in the middle of the bar's round end, six from its edge all the way round. */
 private val DISC = 36.dp
 
@@ -380,42 +342,91 @@ private fun sendWhenHeard(control: ComposerControl, h: Hearing?) {
     if (!h.isWorking) h.by.stop()
 }
 
-/** `.send`: 36 in 48. The arrow rises under the finger; a long press offers the ways to send. */
+/** What stands on the disc at the end of the bar. */
+private enum class Glyph { Send, Stop, Resume }
+
+private data class DiscLook(val fill: Color, val ink: Color, val glyph: Glyph)
+
+/**
+ * `.send`: 36 in 48. The arrow rises under the finger; a long press offers the ways to send. While a run goes on and
+ * nothing is typed it is T3's "Stop agent", and where a stopped thread can go on, "Continue": one disc that turns from
+ * one into the other.
+ */
 @Composable
 private fun SendButton(theme: Theme, control: ComposerControl, hearing: Hearing?) {
     // T3: a send while somebody speaks waits for the words.
     val speaks = hearing?.isOn == true
     val on = if (speaks) !control.sendsWhenHeard else control.canSend && control.sendsWhenUp == null
-    val stopper = control.stopper
-    if (!on && !speaks && stopper != null && control.answering == null) return StopButton(theme, stopper)
-    val resumer = control.resumer
-    if (!on && !speaks && resumer != null && control.answering == null && !control.canSend) return ResumeButton(theme, resumer)
+    val isFree = !on && !speaks && control.answering == null
+    val stopper = control.stopper.takeIf { isFree }
+    val resumer = control.resumer.takeIf { isFree && stopper == null && !control.canSend }
     val at = remember { Anchor() }
     val source = remember { MutableInteractionSource() }
     val pressed = source.collectIsPressedAsState()
-    val fill = if (on) theme.accent.fill else theme.stroke.subtle
-    val ink = if (on) theme.accent.onFill else theme.text.tertiary
-    val label = sendLabel(control.state.activity, control.answering != null)
-    // Where there is nothing to choose a long touch is a tap.
-    val hold: (() -> Unit)? = if (control.hasSendChoices && !speaks) ({ control.sendMenu(at.bounds()) }) else null
-    Box(
-        Modifier
-            .anchor(at)
-            .combinedClickable(source, null, role = Role.Button, onLongClick = hold) { if (speaks) sendWhenHeard(control, hearing) else control.send() }
-            .semantics {
-                contentDescription = label
-                if (!on) disabled()
-            }
-            .size(48.dp),
-        Alignment.Center,
-    ) {
-        Spacer(
-            Modifier.size(DISC).surface(fill, radius = DISC / 2).drawBehind {
-                val lift = if (on && pressed.value) 2.dp.toPx() else 0f
-                val glyph = 18.dp
-                val edge = (size.width - glyph.toPx()) / 2
-                drawIcon(Icons.ArrowUp, ink, Offset(edge, edge - lift), glyph)
-            },
-        )
+    val quiet = theme.stroke.subtle
+    val look = when {
+        // Quieter than T3's solid danger: a red tint and a red square, so the bar does not shout while the agent works.
+        stopper != null -> if (stopper.busy) DiscLook(quiet, theme.text.tertiary, Glyph.Stop) else DiscLook(theme.status.subtle.danger, theme.status.danger, Glyph.Stop)
+        resumer != null -> if (resumer.busy) DiscLook(quiet, theme.text.tertiary, Glyph.Resume) else DiscLook(theme.accent.fill, theme.accent.onFill, Glyph.Resume)
+        else -> if (on) DiscLook(theme.accent.fill, theme.accent.onFill, Glyph.Send) else DiscLook(quiet, theme.text.tertiary, Glyph.Send)
     }
+    val does = when {
+        stopper != null -> Modifier.plain(if (stopper.busy) "Stopping" else "Stop agent", stopper.busy) { stopper.stop() }
+        resumer != null -> Modifier.plain(if (resumer.busy) "Continuing" else "Continue", resumer.busy) { resumer.resume() }
+        else -> {
+            val label = sendLabel(control.state.activity, control.answering != null)
+            // Where there is nothing to choose a long touch is a tap.
+            val hold: (() -> Unit)? = if (control.hasSendChoices && !speaks) ({ control.sendMenu(at.bounds()) }) else null
+            Modifier
+                .combinedClickable(source, null, role = Role.Button, onLongClick = hold) { if (speaks) sendWhenHeard(control, hearing) else control.send() }
+                .semantics {
+                    contentDescription = label
+                    if (!on) disabled()
+                }
+        }
+    }
+    Box(Modifier.anchor(at).then(does).size(48.dp), Alignment.Center) { Disc(look) { on && pressed.value } }
+}
+
+private fun Modifier.plain(label: String, busy: Boolean, onClick: () -> Unit): Modifier = clickable(enabled = !busy, role = Role.Button, onClick = onClick).semantics {
+    contentDescription = label
+    if (busy) disabled()
+}
+
+@Composable
+private fun Disc(look: DiscLook, lifted: () -> Boolean) {
+    var before by remember { mutableStateOf(look) }
+    var now by remember { mutableStateOf(look) }
+    val turn = remember { Animatable(1f) }
+    LaunchedEffect(look) {
+        if (look == now) return@LaunchedEffect
+        // From what is seen at this moment, also when it was still turning.
+        val t = turn.value
+        before = DiscLook(lerp(before.fill, now.fill, t), lerp(before.ink, now.ink, t), if (t < 0.5f) before.glyph else now.glyph)
+        turn.snapTo(0f)
+        now = look
+        turn.animateTo(1f, tween(Motion.NAV_MS, easing = Motion.ease))
+    }
+    Spacer(
+        Modifier.size(DISC).drawBehind {
+            val t = turn.value
+            drawCircle(lerp(before.fill, now.fill, t))
+            val ink = lerp(before.ink, now.ink, t)
+            val rise = if (lifted()) 2.dp.toPx() else 0f
+            if (before.glyph == now.glyph) return@drawBehind glyph(now.glyph, ink, rise)
+            if (t < 0.5f) scale(1f - t) { glyph(before.glyph, ink.copy(alpha = ink.alpha * (1f - 2 * t)), 0f) }
+            else scale(t) { glyph(now.glyph, ink.copy(alpha = ink.alpha * (2 * t - 1f)), 0f) }
+        },
+    )
+}
+
+private fun DrawScope.glyph(glyph: Glyph, ink: Color, rise: Float) {
+    if (glyph == Glyph.Stop) {
+        val side = 11.dp.toPx()
+        drawRoundRect(ink, Offset((size.width - side) / 2, (size.height - side) / 2), Size(side, side), CornerRadius(2.5.dp.toPx()))
+        return
+    }
+    val high = 18.dp
+    val edge = (size.width - high.toPx()) / 2
+    drawIcon(if (glyph == Glyph.Send) Icons.ArrowUp else Icons.Play, ink, Offset(edge, edge - rise), high)
 }

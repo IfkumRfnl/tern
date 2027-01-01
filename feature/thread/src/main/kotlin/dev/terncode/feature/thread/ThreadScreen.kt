@@ -1,5 +1,7 @@
 package dev.terncode.feature.thread
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -30,10 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import dev.terncode.design.components.surface
 import dev.terncode.design.overlay.Anchor
 import dev.terncode.design.overlay.Overlays
 import dev.terncode.design.page.paneWidth
+import dev.terncode.design.tokens.Motion
 import dev.terncode.design.tokens.Theme
 import dev.terncode.feature.thread.model.Follow
 import dev.terncode.feature.thread.model.PageRef
@@ -41,6 +46,7 @@ import dev.terncode.feature.thread.text.Look
 import dev.terncode.feature.thread.text.StreamHint
 import dev.terncode.feature.thread.ui.BarActions
 import dev.terncode.feature.thread.ui.BarState
+import dev.terncode.feature.thread.ui.FlightLayer
 import dev.terncode.feature.thread.ui.JumpButton
 import dev.terncode.feature.thread.ui.MessageActions
 import dev.terncode.feature.thread.ui.PageHost
@@ -193,14 +199,18 @@ interface ThreadHost : dev.terncode.feature.thread.ui.HandoffNames {
 /** What stands at the bottom; [queue], above the composer, and [crown], its first row, are the parts of it that belong to the thread. */
 typealias ThreadDockSlot = @Composable (modifier: Modifier, queue: @Composable () -> Unit, crown: @Composable () -> Unit) -> Unit
 
-/** The thread: its bar, its timeline and what is docked below it. Everything that lasts is in [model]. [over] floats above the timeline, under the thread's own pages. */
+/**
+ * The thread: its bar, its timeline and what is docked below it. Everything that lasts is in [model]. [over] floats above
+ * the timeline, under the thread's own pages. [inPlace]: it takes the place of the screen it was started from, whose
+ * composer stands where this one does: what is around the composer comes over it softly, and nothing else moves.
+ */
 @Composable
-fun ThreadScreen(theme: Theme, model: ThreadModel, overlays: Overlays, host: ThreadHost, active: State<Boolean>, over: @Composable () -> Unit = {}, dock: ThreadDockSlot) {
-    androidx.compose.runtime.CompositionLocalProvider(dev.terncode.feature.thread.ui.LocalClockAhead provides host.clockAhead, dev.terncode.feature.thread.ui.LocalAccounts provides host::account, dev.terncode.feature.thread.ui.LocalHandoffNames provides host) { ScreenBody(theme, model, overlays, host, active, over, dock) }
+fun ThreadScreen(theme: Theme, model: ThreadModel, overlays: Overlays, host: ThreadHost, active: State<Boolean>, over: @Composable () -> Unit = {}, inPlace: Boolean = false, dock: ThreadDockSlot) {
+    androidx.compose.runtime.CompositionLocalProvider(dev.terncode.feature.thread.ui.LocalClockAhead provides host.clockAhead, dev.terncode.feature.thread.ui.LocalAccounts provides host::account, dev.terncode.feature.thread.ui.LocalHandoffNames provides host) { ScreenBody(theme, model, overlays, host, active, over, inPlace, dock) }
 }
 
 @Composable
-private fun ScreenBody(theme: Theme, model: ThreadModel, overlays: Overlays, host: ThreadHost, active: State<Boolean>, over: @Composable () -> Unit, dock: ThreadDockSlot) {
+private fun ScreenBody(theme: Theme, model: ThreadModel, overlays: Overlays, host: ThreadHost, active: State<Boolean>, over: @Composable () -> Unit, inPlace: Boolean, dock: ThreadDockSlot) {
     Looks(theme, model)
     Lifetime(model, active, host.saysLimit())
     val scope = rememberCoroutineScope()
@@ -217,9 +227,11 @@ private fun ScreenBody(theme: Theme, model: ThreadModel, overlays: Overlays, hos
     }
     var docked by remember { mutableIntStateOf(0) }
     LaunchedEffect(active.value, docked) { if (active.value) overlays.dockHeight = docked }
-    Box(Modifier.fillMaxSize().surface(theme.bg.base)) {
+    val ground = remember { Animatable(if (inPlace) 0f else 1f) }
+    LaunchedEffect(ground) { ground.animateTo(1f, tween(ThreadScreenMotion.IN_PLACE_MS, easing = Motion.ease)) }
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(theme.bg.base, alpha = ground.value) }) {
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 ThreadList(theme, model, bar, actions, host) { line -> StatusLineRow(theme, line, host.readOnly, lineOpener(model, overlays, host, line)) { model.send(LineAction(line.order)) } }
                 if (model.offersJump) {
                     JumpButton(theme, model.missed, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)) { bars.jump() }
@@ -229,10 +241,15 @@ private fun ScreenBody(theme: Theme, model: ThreadModel, overlays: Overlays, hos
                 StatusBar(theme, model, overlays, host)
             }
         }
-        ThreadBar(theme, frame, bar, frame.behind, { model.list.canScrollBackward }, bars)
+        FlightLayer(model)
+        Box(Modifier.graphicsLayer { alpha = ground.value }) { ThreadBar(theme, frame, bar, frame.behind, { model.list.canScrollBackward }, bars) }
         over()
         PageHost(theme, model, pages, host)
     }
+}
+
+object ThreadScreenMotion {
+    const val IN_PLACE_MS = 180
 }
 
 /** The paints and sizes of this window. They are there before the first item is. */
@@ -315,14 +332,10 @@ private class ScreenBar(
     override fun more(at: Anchor) = if (host.readOnly) Unit else actions.threadMenu(at, model.source.frame.value.pinned) { host.back() }
 
     fun jump() {
-        val left = model.leftPixels()
         model.jump()
-        val density = model.renderer.look?.density?.density ?: 1f
-        if (left > SMOOTH * density || left <= Follow.NEAR) model.toEnd() else scope.launch { model.slideToEnd() }
     }
 
     private companion object {
         const val NEAR = 20
-        const val SMOOTH = 4000f
     }
 }

@@ -40,7 +40,7 @@ internal class LeftThreads {
     }
 
     companion object {
-        const val MOST_THREADS = 8
+        const val MOST_THREADS = 14
 
         /** Roughly, in characters. A window the server sends is 1 MiB at most; one the user extended can be any size. */
         const val MOST = 4L * 1024 * 1024

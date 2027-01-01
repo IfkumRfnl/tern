@@ -34,6 +34,9 @@ interface ThreadSource {
     /** The tail of the last visit. Any thread but the main one. */
     val tails: TailStore
 
+    /** Whether what is known here is all there is, or as good as it gets for now. False: the thread has moved on, and its latest is on its way. Any thread. */
+    val isLatest: Boolean get() = true
+
     /** The watcher is told until the returned handle is closed. Any thread. */
     fun watch(watcher: ThreadWatcher): AutoCloseable
 
@@ -172,6 +175,8 @@ data class Outgoing(
     val line: SendLine? = null,
     /** Its files are still on their way to the machine: nobody works on it yet. */
     val isUploading: Boolean = false,
+    /** It waits for the run to end: it goes to the others that do, above the composer. */
+    val queues: Boolean = false,
 )
 
 /** The line under the bubble, in the words of the composer's rules. */

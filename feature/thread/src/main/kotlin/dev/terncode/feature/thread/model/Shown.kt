@@ -4,6 +4,7 @@ import dev.terncode.feature.thread.view.Outgoing
 import dev.terncode.feature.thread.view.SendMark
 import dev.terncode.feature.thread.view.SendTone
 import dev.terncode.protocol.model.ItemStatus
+import java.time.ZoneId
 
 /**
  * What the phone itself adds to a thread: opened work, the messages that are on their way and what became of them.
@@ -88,13 +89,50 @@ internal class Shown {
         return true
     }
 
-    fun setOutgoing(now: List<Outgoing>) {
-        outgoing = now
+    /** When each was first here, and those that the machine has while the thread does not show them yet, with the time they left. */
+    private val since = HashMap<String, Long>()
+    private val delivered = LinkedHashMap<String, Pair<Outgoing, Long>>()
+
+    /** [at]: now, in ms since the epoch. */
+    fun setOutgoing(now: List<Outgoing>, at: Long = System.currentTimeMillis()) {
         val ids = now.mapTo(HashSet()) { it.id }
+        // What went out well is never away, not even for the moment between the outbox and the thread.
+        for (o in outgoing) if (o.id !in ids && isQuiet(o)) delivered[o.id] = o to at
+        for (o in now) {
+            delivered -= o.id
+            since.getOrPut(o.id) { at }
+        }
+        outgoing = now
+        forget()
+    }
+
+    /** The thread has [queued] above the composer, and nothing more to say about what left before [before]. Returns whether that changes the list. */
+    fun settle(queued: Set<String>, before: Long): Boolean {
+        val had = delivered.size
+        delivered.entries.removeAll { (id, left) -> id in queued || left.second < before }
+        if (delivered.size != had) forget()
+        return delivered.size != had
+    }
+
+    private fun forget() {
+        val ids = outgoing.mapTo(HashSet()) { it.id } + delivered.keys
+        since.keys.retainAll(ids)
         bubbles.keys.retainAll(ids)
-        bares.keys.retainAll(now.mapTo(HashSet()) { "m:${it.id}" })
+        bares.keys.retainAll(ids.mapTo(HashSet()) { "m:$it" })
         lines.keys.retainAll(ids)
     }
+
+    private fun isQuiet(o: Outgoing) = o.line?.mark != SendMark.Failed && (o.line?.tone ?: SendTone.Quiet) == SendTone.Quiet
+
+    /** Above the composer, and not in the thread. */
+    private fun waitsAbove(o: Outgoing) = o.queues && isQuiet(o) && !o.isUploading
+
+    /** Messages of ours that wait for the run to end, before the thread says so. */
+    var queueing: List<Outgoing> = emptyList()
+        private set
+
+    /** Whether the entry [key] is a message from here: it came with the tap, not from the machine. */
+    fun isOwn(key: String): Boolean = key.startsWith("m:") && key.substring(2) in since
 
     /** A message of ours went and the thread does not show it yet: T3 shows "Thinking" from the tap on. Not while it cannot go. */
     var isSending = false
@@ -116,6 +154,23 @@ internal class Shown {
     var hidesWork = false
         private set
 
+    /** What work is doing that stands above a message of ours: the live line is the last of the thread, below that message. */
+    var workAbove: StepLine? = null
+        private set
+    private val overtaken = HashMap<String, Pair<Entry, Entry>>()
+
+    /** [e], with the line of work that is over. */
+    private fun overtaken(e: Entry): Entry {
+        val head = e.blocks.firstOrNull() as? WorkBlock ?: return e
+        workAbove = head.work.running ?: return e
+        overtaken[e.key]?.let { (of, made) -> if (of === e) return made }
+        val work = EntryMaker.summary(e.steps, null)
+        val made = Entry(e.key, e.kind, listOf(WorkBlock(head.key, head.top, work, head.open)) + e.blocks.drop(1), e.text, e.steps, e.source, e.runId, e.inner)
+        overtaken.clear()
+        overtaken[e.key] = e to made
+        return made
+    }
+
     /** T3 `deriveThreadFeedPresentation`: while a turn with agents goes on, its agents stand for its work, until its line is tapped. */
     private fun quietRun(list: RenderList): String? {
         for (i in list.entries.indices.reversed()) {
@@ -127,14 +182,19 @@ internal class Shown {
 
     private fun isLive(fold: Entry) = (fold.blocks.first() as FoldBlock).let { it.live && it.agents != null }
 
-    fun of(list: RenderList): RenderList {
+    fun of(list: RenderList, now: Long = System.currentTimeMillis()): RenderList {
         isSending = false
         hidesWork = false
+        workAbove = null
+        queueing = emptyList()
         val quiet = quietRun(list)
-        if (quiet == null && limited == null && outgoing.isEmpty() && openGroups.isEmpty() && openFolds.isEmpty() && openWhole.isEmpty() && details.isEmpty()) return list
+        if (quiet == null && limited == null && outgoing.isEmpty() && delivered.isEmpty() && openGroups.isEmpty() && openFolds.isEmpty() && openWhole.isEmpty() && details.isEmpty()) return list
         val out = ArrayList<Entry>(list.entries.size + outgoing.size * 2)
         val waiting = LinkedHashMap<String, Outgoing>()
+        for ((o, _) in delivered.values) waiting["m:${o.id}"] = o
         for (o in outgoing) waiting["m:${o.id}"] = o
+        val there = if (waiting.isEmpty()) emptySet() else list.entries.mapTo(HashSet()) { it.key }
+        val isOvertaken = waiting.any { (key, o) -> key !in there && !waitsAbove(o) }
         var inside: Set<String> = emptySet()
         for (e in list.entries) {
             if (e.key in inside || limited != null && repeatsLimit(e)) continue
@@ -152,17 +212,24 @@ internal class Shown {
                 inside = e.inner.mapTo(HashSet()) { it.key }
                 continue
             }
-            out += shownOf(e)
+            out += shownOf(if (isOvertaken) overtaken(e) else e)
             val o = waiting.remove(e.key) ?: continue
-            val line = line(o) ?: continue
+            delivered -= o.id
+            val line = line(o, now) ?: continue
             // Its line says what became of it; the time and copy come in its place when it goes.
             out[out.lastIndex] = bare(out.last())
             out += line
         }
         for (o in waiting.values) {
-            if (o.line?.mark != SendMark.Failed && (o.line?.tone ?: SendTone.Quiet) == SendTone.Quiet && !o.isUploading) isSending = true
-            out += bubble(o, out.lastOrNull()?.kind)
-            line(o)?.let { out += it }
+            if (waitsAbove(o)) {
+                queueing = queueing + o
+                continue
+            }
+            if (isQuiet(o) && !o.isUploading) isSending = true
+            val line = line(o, now)
+            val bubble = bubble(o, out.lastOrNull()?.kind)
+            out += if (line == null) bubble else bare(bubble)
+            if (line != null) out += line
         }
         return RenderList(out)
     }
@@ -245,14 +312,23 @@ internal class Shown {
         val key = "m:${o.id}"
         val above = EntryGaps.above(previous, EntryKind.User)
         bubbles[o.id]?.let { (gap, made) -> if (gap == above && made.text?.text == o.text) return made }
-        val blocks = Prose.user(key, o.text, o.attachments).mapIndexed { i, b -> if (i == 0) b.placed(top = b.top + above) else b }
+        // With its time and copy from the start: the thread's own entry has them too.
+        val acts = ActsBlock(BlockKey(key, BlockKey.ACTS), 0f, o.id, clock(since[o.id] ?: System.currentTimeMillis(), ZoneId.systemDefault()), user = true)
+        val blocks = Prose.user(key, o.text, o.attachments).mapIndexed { i, b -> if (i == 0) b.placed(top = b.top + above) else b } + acts
         return Entry(key, EntryKind.User, blocks, EntryText(o.id, o.text, isUser = true)).also { bubbles[o.id] = above to it }
     }
 
-    private fun line(o: Outgoing): Entry? {
+    /** What went well needs no words: "Sending" is said only when it takes long, and that it was sent is seen by what follows. */
+    private fun line(o: Outgoing, now: Long): Entry? {
         if (o.line == null) return null
+        if (isQuiet(o) && !o.isUploading && (o.line.mark == SendMark.Sent || now - (since[o.id] ?: now) < SLOW_MILLIS)) return null
         lines[o.id]?.let { if ((it.blocks[0] as StatusBlock).message == o) return it }
         val key = "o:${o.id}"
         return Entry(key, EntryKind.Status, listOf(StatusBlock(BlockKey(key, BlockKey.STATUS), 0f, o))).also { lines[o.id] = it }
+    }
+
+    companion object {
+        /** A message that is not gone after this says that it is being sent. */
+        const val SLOW_MILLIS = 2_500L
     }
 }

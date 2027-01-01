@@ -24,6 +24,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -43,6 +44,7 @@ import dev.terncode.design.page.ask
 import dev.terncode.design.page.choose
 import dev.terncode.design.page.confirm
 import dev.terncode.design.tokens.Theme
+import dev.terncode.feature.browser.Tunnel
 import dev.terncode.feature.cards.CardAnswer
 import dev.terncode.feature.cards.CardHost
 import dev.terncode.feature.cards.CardSlot
@@ -59,10 +61,6 @@ import dev.terncode.feature.composer.model.OutgoingMessage
 import dev.terncode.feature.composer.model.Skill
 import dev.terncode.feature.composer.rememberComposer
 import dev.terncode.feature.composer.request.rememberRequests
-import dev.terncode.feature.settings.tools.McpOutcome
-import dev.terncode.feature.settings.tools.McpTarget
-import dev.terncode.feature.settings.tools.mcpSignIn
-import dev.terncode.feature.browser.Tunnel
 import dev.terncode.feature.files.Place
 import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.feature.pulls.PullKey
@@ -76,13 +74,17 @@ import dev.terncode.feature.settings.LinkTarget
 import dev.terncode.feature.settings.SettingsPage
 import dev.terncode.feature.settings.linksOn
 import dev.terncode.feature.settings.originOf
+import dev.terncode.feature.settings.tools.McpOutcome
+import dev.terncode.feature.settings.tools.McpTarget
+import dev.terncode.feature.settings.tools.mcpSignIn
 import dev.terncode.feature.thread.ThreadHost
 import dev.terncode.feature.thread.ThreadScreen
+import dev.terncode.feature.thread.model.HandoffEnd
 import dev.terncode.feature.thread.model.PageRef
 import dev.terncode.feature.thread.model.homeWidgetId
-import dev.terncode.feature.thread.model.HandoffEnd
 import dev.terncode.feature.thread.ui.HandoffName
 import dev.terncode.feature.thread.ui.PictureAct
+import dev.terncode.feature.thread.ui.TakeOff
 import dev.terncode.feature.thread.view.AttachmentMark
 import dev.terncode.feature.thread.view.PullPhase
 import dev.terncode.feature.thread.view.ReadsAloud
@@ -140,6 +142,7 @@ internal class ThreadFeature(private val app: AppModel) : Feature {
             hosts[to] = host
             onDispose { if (hosts[to] === host) hosts.remove(to) }
         }
+        val inPlace = remember(to) { app.stack.entries.lastOrNull { it.value == to }?.inPlace == true }
         val composer = rememberComposer(thread.composer, overlays, host).also { host.composer = it }
         val requests = rememberRequests(composer)
         // While a run goes on, Send with nothing typed is Stop: the thread has no strip of its own for it.
@@ -202,7 +205,7 @@ internal class ThreadFeature(private val app: AppModel) : Feature {
                 } else thread.active(false)
             }
         }
-        ThreadScreen(theme, thread.model, overlays, host, active, over = { ThreadBrowserFloat(app, theme, to) }) { modifier, queue, crown ->
+        ThreadScreen(theme, thread.model, overlays, host, active, over = { ThreadBrowserFloat(app, theme, to) }, inPlace = inPlace) { modifier, queue, crown ->
             val cards = thread.live?.cards
             val card = cards?.cards?.collectAsState()?.value?.firstOrNull()
             if (card is ThreadCard.Moving) LaunchedEffect(card, active.value) { if (active.value) host.followed(card) }
@@ -777,7 +780,12 @@ private class ScreenHost(
     }
 
     /** The thread goes to what was sent. */
-    override fun sent(message: OutgoingMessage) = thread.model.jump()
+    override fun sent(message: OutgoingMessage, words: Offset?) {
+        TakeOff.from(message.id, words)
+        thread.model.jump()
+        // In the frame in which the field is empty.
+        thread.model.setOutgoing(thread.composer.outgoing.value)
+    }
 }
 
 /** What leaves the app from a message: plain web and mail addresses. */

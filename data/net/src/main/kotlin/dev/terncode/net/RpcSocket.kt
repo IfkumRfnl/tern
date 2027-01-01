@@ -201,7 +201,7 @@ internal class RpcSocket(private val pool: Executor, private val sync: Executor,
             val whole = joiner.accept(text) ?: return
             joining = 0
             taken(whole)
-            frame(webSocket, Envelope.parse(whole))
+            Envelope.read(whole) { frame(webSocket, it) }
         } catch (_: RuntimeException) {
             // Not JSON, or not a frame: nothing of this socket can be trusted.
             lost(webSocket)

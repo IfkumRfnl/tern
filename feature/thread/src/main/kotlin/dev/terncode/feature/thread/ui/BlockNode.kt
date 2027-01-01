@@ -1,7 +1,5 @@
 package dev.terncode.feature.thread.ui
 
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.RememberObserver
@@ -36,13 +34,12 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import dev.terncode.design.tokens.Motion
 import dev.terncode.feature.thread.ThreadModel
 import dev.terncode.feature.thread.model.BlockKey
 import dev.terncode.feature.thread.model.RBlock
+import dev.terncode.feature.thread.model.WorkBlock
 import dev.terncode.feature.thread.text.Drawn
 import dev.terncode.feature.thread.text.Look
-import kotlinx.coroutines.launch
 
 /**
  * What an item of the list shows now. The item keeps its cell, and with it its place under a finger, while the block in it
@@ -57,8 +54,16 @@ internal class BlockCell(first: RBlock, private val model: ThreadModel) : Rememb
     /** Raised when the block is drawn differently though it is the same. */
     private var round by mutableIntStateOf(0)
 
-    /** 0 until it has faded in. */
-    var fade by mutableFloatStateOf(if (model.isFresh(first.key)) 0f else 1f)
+    /** It is part of a message that is still on its way here ([Flight]), which draws it until then. */
+    var waits by mutableStateOf(model.flight.holds(first.key.entry))
+
+    /** 0 until it has faded in. A work group that runs takes over from the live line before it. */
+    var fade by mutableFloatStateOf(if (waits || model.isFresh(first.key) && !((first as? WorkBlock)?.work?.running != null && model.hasLiveLine)) 0f else 1f)
+    var fades by mutableStateOf(fade < 1f)
+
+    /** Where its item stands in the list; null while it has none. */
+    var stands: LayoutCoordinates? = null
+        get() = field?.takeIf { it.isAttached }
 
     fun show(b: RBlock) {
         if (block !== b) block = b
@@ -149,15 +154,6 @@ private class BlockNode(var model: ThreadModel, private var cell: BlockCell, pri
         if (cell !== this.cell) model.selection.gone(this.cell.key)
         this.cell = cell
         this.scroll = scroll
-        appear()
-    }
-
-    override fun onAttach() = appear()
-
-    private fun appear() {
-        val c = cell
-        if (c.fade > 0f || !isAttached) return
-        coroutineScope.launch { animate(0f, 1f, animationSpec = tween(Motion.FADE_MS, easing = Motion.ease)) { v, _ -> c.fade = v } }
     }
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
@@ -172,13 +168,7 @@ private class BlockNode(var model: ThreadModel, private var cell: BlockCell, pri
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val height = cell.drawn()?.height ?: 0
         val p = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
-        return layout(p.width, p.height) {
-            val c = cell
-            if (c.fade >= 1f) p.place(0, 0) else p.placeWithLayer(0, 0) {
-                alpha = c.fade
-                translationY = (1f - c.fade) * 4.dp.toPx()
-            }
-        }
+        return layout(p.width, p.height) { p.place(0, 0) }
     }
 
     override fun ContentDrawScope.draw() {

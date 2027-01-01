@@ -253,7 +253,6 @@ internal class InboxControl(
     override fun closeSearch() {
         if (!search.open) return
         search.close()
-        slideIn(0f)
     }
 
     override fun go() = search.go(::pick)
