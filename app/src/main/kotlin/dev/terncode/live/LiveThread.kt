@@ -202,15 +202,8 @@ internal class LiveThread(private val backend: Backend, private val key: ThreadK
             val from = System.nanoTime()
             var isFirst = true
             isBeingMade = isBeingMade || machine.commands(id).any { SentCommands.head(it)?.type.let { type -> type == "thread.create" || type == "thread.fork" } }
-            fun look() {
-                if (isOver || isCaughtUp) return
-                isCaughtUp = machine.hub.session(id)?.isCaughtUp == true
-                // One that nothing happened in says nothing.
-                if (!isCaughtUp) machine.sync.after(LOOK_MILLIS, ::look)
-            }
-            handle = machine.hub.watch(id) { state, change ->
+            val watch = machine.hub.watch(id) { state, change ->
                 latest = state
-                isCaughtUp = isCaughtUp || machine.hub.session(id)?.isCaughtUp == true
                 orders.resolveLeft(machine)
                 beside.look(machine, state.data)
                 frameChanged()
@@ -221,7 +214,11 @@ internal class LiveThread(private val backend: Backend, private val key: ThreadK
                 }
                 if (state.status == ThreadStatus.Live) see(machine)
             }
-            look()
+            val caughtUp = machine.hub.session(id)?.whenCaughtUp { isCaughtUp = true }
+            handle = AutoCloseable {
+                caughtUp?.cancel()
+                watch.close()
+            }
         }
         return AutoCloseable {
             isOver = true
@@ -541,5 +538,4 @@ private fun headOf(text: String): String = text.lineSequence().map { it.trim().t
 
 /** Of a reply that is quoted: its opening, and a few characters after it, as T3 keeps them (at most 8000 and 32). */
 private const val QUOTED = 2_000
-private const val LOOK_MILLIS = 50L
 private const val SIDE = 32

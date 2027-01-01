@@ -93,6 +93,14 @@ class ThreadSession(private val threadId: String, private val ports: SyncPorts, 
     /** Whether what is here is all there was when it was asked last. A thread that is come back to is live before that. */
     val isCaughtUp: Boolean get() = opened && !closed && core.isCaughtUp && state.data != null
 
+    private val waitingForSync = LinkedHashSet<() -> Unit>()
+
+    /** Once, even on a warm resume where the synchronized marker changes no visible state. */
+    fun whenCaughtUp(done: () -> Unit): Cancellable {
+        if (isCaughtUp) done() else if (!closed) waitingForSync += done
+        return Cancellable { waitingForSync.remove(done) }
+    }
+
     /** Asked, and nothing came: no value, no failure. */
     internal val isSilent: Boolean get() = connected && opened && !closed && !retry.isOn && !isHeard
 
@@ -188,6 +196,7 @@ class ThreadSession(private val threadId: String, private val ports: SyncPorts, 
         endAttempt()
         saver.close()
         closed = true
+        waitingForSync.clear()
         connected = false
         // A 404 also means "not created yet": only a delete event may outlive this visit.
         return if (!opened || httpMisses > 0) null else ThreadResume(state, cursor, acceptsBounded)
@@ -208,6 +217,11 @@ class ThreadSession(private val threadId: String, private val ports: SyncPorts, 
     private fun later(delay: Long) = retry.after(delay) { if (connected) start() }
 
     private fun announce() {
+        if (waitingForSync.isNotEmpty() && isCaughtUp) {
+            for (done in waitingForSync.toList()) {
+                if (waitingForSync.remove(done)) ports.guarded("thread caught up", done)
+            }
+        }
         if (!closed && known.isNew(lookUp)) interest.lookedUp()
     }
 

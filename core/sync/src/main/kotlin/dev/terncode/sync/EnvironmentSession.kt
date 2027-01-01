@@ -521,7 +521,12 @@ class EnvironmentSession(
     private companion object {
         val CONNECTING = setOf(SessionState.Resolving, SessionState.Authorizing, SessionState.Opening, SessionState.ConfigSync)
         val LASTING = setOf(SessionProblem.NotPaired, SessionProblem.ClientTooOld, SessionProblem.ServerTooOld, SessionProblem.NoRoute)
-        val DELAYS = longArrayOf(250, 500, 1_000, 2_000, 4_000)
+        // Give a brief network interruption about half a minute of quick retries. A sleeping
+        // machine gets progressively longer pauses, up to 200–300 seconds with jitter.
+        val DELAYS = longArrayOf(
+            250, 500, 1_000, 2_000, 4_000, 4_000, 4_000, 4_000, 4_000, 4_000,
+            8_000, 16_000, 32_000, 64_000, 128_000, 250_000,
+        )
         const val JITTER = 0.2
         const val STABLE = 30_000L
         const val MINUTE = 60_000L
