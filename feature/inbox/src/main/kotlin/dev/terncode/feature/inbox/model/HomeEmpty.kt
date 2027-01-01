@@ -13,10 +13,11 @@ data class HomeEmpty(val title: String, val detail: String, val loading: Boolean
  * none to show (all settled or snoozed), which is Tern's own "All settled". Machines hidden from the inbox count as off.
  */
 fun homeEmpty(environments: List<InboxEnvironment>, loaded: Boolean, projects: Int, anyThread: Boolean): HomeEmpty {
-    val on = environments.filter { it.shown }
+    val on = environments.filter { it.shown && it.isOn }
     val ready = on.any { it.link.status == LinkStatus.Online }
     val empty = when {
         environments.isEmpty() -> HomeEmpty("No environments connected", "Add an environment to load projects and start coding sessions.")
+        on.isEmpty() -> HomeEmpty("Environments are off", "Tap Tern Code at the top and switch one on to see its threads.")
         on.isNotEmpty() && on.all { it.link.status == LinkStatus.Offline } && !loaded -> HomeEmpty(
             "Environment unavailable",
             on.firstNotNullOfOrNull { it.link.problem.ifEmpty { null } } ?: "The saved environment is offline. Check the URL or start the environment, then retry.",

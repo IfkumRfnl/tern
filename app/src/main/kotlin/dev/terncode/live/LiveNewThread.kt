@@ -150,7 +150,7 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
         return (open.firstOrNull { p -> backend.catalog(p.ref.environmentId).catalog.instances.any { it.ready } } ?: open.firstOrNull() ?: projects.firstOrNull())?.ref
     }
 
-    private fun about(e: InboxEnvironment) = if (e.link.status == LinkStatus.Online) e.link.route else "Offline"
+    private fun about(e: InboxEnvironment) = if (e.link.status == LinkStatus.Online) e.link.route else if (e.isOn) "Offline" else "Off"
 
     private val environmentId: String get() = flow.value.project?.environmentId.orEmpty()
 

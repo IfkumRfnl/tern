@@ -137,6 +137,11 @@ internal class RowPainter(val theme: Theme, val style: RowStyle) {
     private fun end(scope: DrawScope, row: InboxRow, p: Piece, x: Float) {
         val status = style.statusOf(row)
         val ink = style.endInk(row)
+        // Up to the tern, which is a node of its own (ThreadRowBody).
+        if (style.flies(row)) {
+            p.line?.let { ink.draw(scope, it, x + p.width - style.tern - style.ternGap - it.width, middle(p, ink), theme.text.secondary) }
+            return
+        }
         val color = endColor(theme, status)
         if (status != null) StatusGlyphs.draw(scope, status.kind, Offset(x, p.y + (p.height - style.statusIcon) / 2), style.statusIcon, color, ring)
         p.line?.let { ink.draw(scope, it, x + if (status != null) style.statusIcon + style.statusGap else 0f, middle(p, ink), color) }

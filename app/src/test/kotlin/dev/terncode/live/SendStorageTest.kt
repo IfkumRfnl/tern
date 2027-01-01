@@ -67,7 +67,7 @@ class SendStorageTest {
             val sends = rig.backend.sends(key)
             val message = rig.message(Drafts.NEW)
             rig.played.lose(comesBack = false)
-            rig.until("offline") { !rig.machine.isOnline }
+            rig.until("offline") { rig.backend.inbox.environment("env")?.link?.online == false }
             sends.launchOnline(JsonObject(emptyMap()), null, "/work", message)
             rig.until("launch result") { rig.backend.unsent.state("mid") == LaunchState.Queued || sends.waiting.singleOrNull()?.state == SendState.NotSent }
             assertEquals(LaunchState.Absent, rig.backend.unsent.state("mid"), "a restart could give this file to the next new thread")

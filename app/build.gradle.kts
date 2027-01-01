@@ -22,7 +22,7 @@ android {
         minSdk = 29
         targetSdk = 36
         // One number to change for a release: 0.1.0 is 100, 1.2.3 is 10203. scripts/release.sh makes the release.
-        versionName = "0.2.1"
+        versionName = "0.2.2"
         versionCode = versionName!!.split('.').fold(0) { sum, part -> sum * 100 + part.toInt() }
         // The few small libraries of Compose and the camera; the app has none of its own.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }

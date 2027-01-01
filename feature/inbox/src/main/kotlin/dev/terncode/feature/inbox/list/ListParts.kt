@@ -102,7 +102,8 @@ internal fun EmptyInbox(theme: Theme, modifier: Modifier, empty: HomeEmpty, onAd
             Arrangement.spacedBy(4.dp),
             Alignment.CenterHorizontally,
         ) {
-            Tern(theme.accent.text, Modifier.padding(bottom = 12.dp), 44.dp, stroke = 1.2.dp)
+            // Nothing to do is a fine time to fly. It sits while there is no machine.
+            Tern(theme.accent.text, Modifier.padding(bottom = 12.dp), 44.dp, flying = !empty.addMachine, glides = !empty.loading, stroke = 1.2.dp)
             Text(empty.title, Type.titleM, theme.text.secondary)
             Text(empty.detail, Type.labelM.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), theme.text.tertiary)
         }

@@ -65,6 +65,10 @@ class FakeInboxSource(
                 environments = environments.map { if (it.id == action.id) it.copy(shown = action.on) else it }
                 publish()
             }
+            is InboxAction.SwitchEnvironment -> {
+                environments = environments.map { if (it.id == action.id) it.copy(shown = action.on || it.shown, isOn = action.on) else it }
+                publish()
+            }
             is InboxAction.Reconnect -> scope.launch { reconnect(action.id) }
             is InboxAction.SearchMessages -> flow.value = flow.value.with(messageHits = hits(action.query))
         }

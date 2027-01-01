@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -27,7 +28,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import dev.terncode.design.icons.Tern
 import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.hairline
 import dev.terncode.feature.inbox.model.Bucket
@@ -39,6 +42,7 @@ import dev.terncode.feature.inbox.model.RowAnswer
 import dev.terncode.feature.inbox.model.SwipeAct
 import dev.terncode.feature.inbox.model.UnsentTask
 import dev.terncode.feature.inbox.model.canSnooze
+import kotlin.math.roundToInt
 
 /** What rows report. One object for all rows, so a row is skipped when only the list around it changed. */
 @Stable
@@ -133,14 +137,30 @@ internal class RowContext(
 }
 
 /**
- * A row: one node that draws everything. [inset] is how far the row's own edge is from the edge of the list (rows in the
+ * A row: one node that draws everything, and the tern of a thread at work. [inset] is how far the row's own edge is from the edge of the list (rows in the
  * card); [picked] is null when the list is not selecting. No text node, no nested measuring; the height is the shape's,
  * which a ticking label never changes (the title wraps against the widest label of its status).
  */
 @Composable
 internal fun ThreadRowBody(row: InboxRow, ctx: RowContext, inset: Float, line: Boolean, modifier: Modifier = Modifier, picked: Boolean? = null, outline: GroupOutline? = null) {
     val element = ThreadRowElement(row, ctx, inset, line, picked, outline)
-    Layout(modifier = modifier then element) { _, c -> layout(c.maxWidth, ctx.height(row, outline)) {} }
+    Layout(
+        content = {
+            // Its own layer: a beat of the wings does not draw the row again.
+            if (ctx.style.flies(row)) Tern(ctx.theme.accent.text, Modifier.graphicsLayer { }, RowStyle.TERN.dp, flying = ctx.active.value, glides = true, stroke = 1.6.dp)
+        },
+        modifier = modifier then element,
+    ) { children, c ->
+        val shape = ctx.shape(row, outline)
+        val tern = children.firstOrNull()?.measure(Constraints())
+        layout(c.maxWidth, shape.height) {
+            val end = if (tern == null) null else shape.pieces.firstOrNull { it.kind == Piece.Kind.End }
+            if (tern != null && end != null) {
+                val x = end.x + end.width - tern.width - inset + if (outline == null) 0f else ctx.grouped.indent
+                tern.place(x.roundToInt(), (end.y + (end.height - tern.height) / 2).roundToInt())
+            }
+        }
+    }
 }
 
 private data class ThreadRowElement(
@@ -204,10 +224,10 @@ private class ThreadRowNode(private var of: ThreadRowElement) :
             val x = ctx.style.textLeft(s.slim) + indent - of.inset - 1.dp.toPx()
             drawRect(ctx.theme.stroke.subtle, Offset(x, 0f), Size(size.width - x, hairline()))
         }
-        val dimmed = if (row.busy) BUSY else if (row.syncDimmed) DIMMED else null
+        val dimmed = if (row.syncDimmed) DIMMED else null
         if (outline != null) rail(outline)
         if (dimmed != null) {
-            // T3's FADED_CARD_STYLE and SYNC_DIMMED_STYLE: only the row's content; the rule above stays.
+            // T3's SYNC_DIMMED_STYLE: only the row's content; the rule above stays.
             val canvas = drawContext.canvas
             canvas.saveLayer(Rect(Offset.Zero, size), dimmed)
             content(s, outline, indent)
@@ -258,7 +278,6 @@ private class ThreadRowNode(private var of: ThreadRowElement) :
 }
 
 private val DIMMED = Paint().apply { alpha = 0.76f }
-private val BUSY = Paint().apply { alpha = 0.55f }
 
 /** The swipe's first button, as T3 names it (`thread-list-v2-items.tsx` primaryAction). */
 internal fun primaryWord(row: InboxRow): String = when (row.bucket) {

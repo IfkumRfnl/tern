@@ -30,6 +30,7 @@ class HomeEmptyTest {
         val down = homeEmpty(listOf(env(LinkStatus.Offline, problem = "Pair it again")), loaded = false, projects = 0, anyThread = false)
         assertEquals(Triple("Environment unavailable", false, true), of(down))
         assertEquals("Pair it again", down.detail)
+        assertEquals(Triple("Environments are off", false, true), of(homeEmpty(listOf(env(LinkStatus.Offline).copy(isOn = false)), loaded = false, projects = 0, anyThread = false)))
         assertEquals("The saved environment is offline. Check the URL or start the environment, then retry.", homeEmpty(listOf(env(LinkStatus.Offline)), false, 0, false).detail)
     }
 

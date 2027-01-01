@@ -190,15 +190,18 @@ class InboxRow(
     /** What stands in place of the time: its status, or Done for a finished run the user has not seen (T3 `threadRowStatusLabel`). */
     val shown: RowStatus? get() = status ?: if (unreadShown && bucket != Bucket.Snoozed) DONE else null
 
-    /** At work, so it steps back (T3 `shouldFadeThreadRow`). */
+    /** Its agent works now: the tern flies for it. T3 fades such a row to 55%; here what is alive looks alive. */
+    val atWork: Boolean get() = busy && status?.kind != RowStatusKind.Waiting
+
+    /** At work, or waiting for what it started. */
     val busy: Boolean get() = when (status?.kind) {
         null -> working
         RowStatusKind.Working, RowStatusKind.Goal, RowStatusKind.SettingUp, RowStatusKind.Waiting -> true
         else -> false
     }
 
-    /** Busy, or read with nothing new: its title is not set in medium (T3 `shouldRecedeThreadListRow`). */
-    val recedes: Boolean get() = busy || (status == null || status.kind == RowStatusKind.Approval) && !place.unread
+    /** Waiting, or read with nothing new: its title is not set in medium (T3 `shouldRecedeThreadListRow`, without the rows at work). */
+    val recedes: Boolean get() = !atWork && (busy || (status == null || status.kind == RowStatusKind.Approval) && !place.unread)
 
     /** Read with nothing new: its title is muted too. */
     val titleMuted: Boolean get() = status == null && recedes && !busy && !syncing && !marks.queued

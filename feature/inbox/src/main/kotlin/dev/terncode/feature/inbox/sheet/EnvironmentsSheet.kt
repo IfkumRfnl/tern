@@ -20,7 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import dev.terncode.design.components.Button
+import dev.terncode.design.components.IconButton
 import dev.terncode.design.components.Text
 import dev.terncode.design.components.Toggle
 import dev.terncode.design.components.surface
@@ -48,7 +48,7 @@ private fun MachineKind.icon(): IconShape = when (this) {
     MachineKind.Linux -> Icons.Terminal
 }
 
-/** Status, route and latency of each machine, shown or hidden in the inbox, reconnect, add. */
+/** Status, route and latency of each machine, its switch whatever its connection does, as T3 has it, reconnect, add. */
 @Composable
 internal fun EnvironmentsSheet(theme: Theme, list: InboxListState, source: InboxSource, onAdd: () -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -85,21 +85,14 @@ private fun EnvironmentRow(theme: Theme, e: InboxEnvironment, source: InboxSourc
             Text(e.name, Type.bodyM, theme.text.primary, maxLines = 1)
             Text(statusLine(e), Type.labelM, if (e.link.online) theme.text.secondary else theme.text.tertiary, maxLines = 1)
         }
-        if (e.link.online) {
-            Toggle(theme, e.shown, "Show ${e.name} in the inbox", under = theme.bg.overlay) {
-                source.dispatch(InboxAction.ShowEnvironment(e.id, it))
-            }
-        } else {
-            val busy = e.link.status == LinkStatus.Connecting
-            Button(theme, if (busy) "…" else "Reconnect", Modifier.padding(end = 4.dp), small = true, enabled = !busy) {
-                source.dispatch(InboxAction.Reconnect(e.id))
-            }
-        }
+        // While it connects it tries again by itself; one that has stopped waits for the user.
+        if (e.isOn && e.link.status == LinkStatus.Offline) IconButton(theme, Icons.Refresh, "Reconnect ${e.name}") { source.dispatch(InboxAction.Reconnect(e.id)) }
+        Toggle(theme, e.isOn && e.shown, e.name, under = theme.bg.overlay) { source.dispatch(InboxAction.SwitchEnvironment(e.id, it)) }
     }
 }
 
-internal fun statusLine(e: InboxEnvironment): String = when (e.link.status) {
+internal fun statusLine(e: InboxEnvironment): String = if (!e.isOn) "Off" else if (!e.shown) "Hidden from the list" else when (e.link.status) {
     LinkStatus.Online -> if (e.link.pingMs > 0) "${e.link.route} · ${e.link.pingMs} ms" else e.link.route
-    LinkStatus.Connecting -> "Connecting"
+    LinkStatus.Connecting -> e.link.problem.ifEmpty { "Connecting" }
     LinkStatus.Offline -> if (e.link.problem.isNotEmpty()) e.link.problem else if (e.link.seen.isEmpty()) "Offline" else "Offline, seen ${e.link.seen}"
 }

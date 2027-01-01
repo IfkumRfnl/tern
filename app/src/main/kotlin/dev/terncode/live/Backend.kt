@@ -186,7 +186,7 @@ internal class Backend(private val ports: BackendPorts) {
     val contexts = ContextDesk(keep)
     val workspaces = WorkspaceCatalogs(::calls)
     val attachments: AttachDesk = AttachDesk(AttachPorts(File(ports.folder, "attached"), ::onFiles, ::on, ::notice, ports.prepare, launch = { unsent.state(it) }, isGone = ::isGone, later = ::later, refused = ::fileRefused, taken = { env, message, a, file -> pictures.keep(env, AttachmentMark.sentName(message, a.name, a.size), file) }))
-    val inbox = LiveInbox(lane, ::on, ::keepMachines, ::notice, folds = WholeFile(File(ports.folder, "folds")), grouped = WholeFile(File(ports.folder, "grouped")))
+    val inbox = LiveInbox(lane, ::on, ::keepMachines, { id, on -> engineIo { quietly { MachineSwitch.switch(this, id, on) } } }, ::notice, folds = WholeFile(File(ports.folder, "folds")), grouped = WholeFile(File(ports.folder, "grouped")))
     /** For files: a provider may be slow, and a picture takes room while it is read. */
     private val filePool = ThreadPoolExecutor(2, 2, 10, TimeUnit.SECONDS, LinkedBlockingQueue()) { Thread(it, "tern-files").apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
 
@@ -595,7 +595,10 @@ internal class Backend(private val ports: BackendPorts) {
         keepMachines(known.map { if (it.id == record.id) it.copy(name = record.label) else it })
         inbox.renamed(record.id, record.label)
         // As it is stored by then: of two changes the later one counts, whichever is told first.
-        there.post { there.renew(user.environments().firstOrNull { it.id == record.id } ?: record, isAwake) }
+        there.post {
+            there.renew(user.environments().firstOrNull { it.id == record.id } ?: record, isAwake)
+            inbox.renewed()
+        }
     }
 
     private fun resetKeys() {

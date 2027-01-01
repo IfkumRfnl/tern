@@ -27,11 +27,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 /**
- * The glyph of the app, and with [flying] the one working signal (NOTES.md 3). The wings beat in the draw phase only:
+ * The glyph of the app, and with [flying] the one working signal (NOTES.md 3). One that [glides] holds its wings still after
+ * every two beats, as terns do, each for as long as it likes: then no frame is asked for. Each time [hello] changes it flaps a little. It always ends a
+ * beat before it rests. The wings beat in the draw phase only:
  * no composition, no layout. Nothing runs while it is outside the window, detached, stopped with its window, or while
  * the system asks for no motion. The stroke does not scale with the glyph (`non-scaling-stroke`).
  */
@@ -41,20 +44,22 @@ fun Tern(
     modifier: Modifier = Modifier,
     size: Dp = 14.dp,
     flying: Boolean = false,
+    glides: Boolean = false,
+    hello: Int = 0,
     stroke: Dp = 1.5.dp,
     label: String? = null,
 ) {
     val named = if (label == null) modifier else modifier.semantics { contentDescription = label }
-    Spacer(named.size(size).then(TernElement(color, flying, stroke)))
+    Spacer(named.size(size).then(TernElement(color, flying, glides, hello, stroke)))
 }
 
-private data class TernElement(val color: Color, val flying: Boolean, val stroke: Dp) : ModifierNodeElement<TernNode>() {
-    override fun create() = TernNode(color, flying, stroke)
+private data class TernElement(val color: Color, val flying: Boolean, val glides: Boolean, val hello: Int, val stroke: Dp) : ModifierNodeElement<TernNode>() {
+    override fun create() = TernNode(color, flying, glides, hello, stroke)
 
     override fun update(node: TernNode) {
         node.color = color
         node.stroke = stroke
-        node.fly(flying)
+        node.fly(flying, glides, hello)
         node.invalidateDraw()
     }
 
@@ -63,10 +68,13 @@ private data class TernElement(val color: Color, val flying: Boolean, val stroke
     }
 }
 
-private class TernNode(var color: Color, private var flying: Boolean, var stroke: Dp) : Modifier.Node(), DrawModifierNode {
+private class TernNode(var color: Color, private var flying: Boolean, private var glides: Boolean, private var hello: Int, var stroke: Dp) : Modifier.Node(), DrawModifierNode {
     private val path = Path()
     private var wings = 1f
     private var drawn = -1
+
+    /** Quick beats still to come. */
+    private var flaps = if (hello > 0) HELLO else 0
 
     /** How far a wing tip is above the hinge, in pixels. Known after the first draw. */
     private var tip = 1f
@@ -90,18 +98,26 @@ private class TernNode(var color: Color, private var flying: Boolean, var stroke
         visible = false
     }
 
-    fun fly(on: Boolean) {
+    fun fly(on: Boolean, gliding: Boolean, greeting: Int) {
         flying = on
+        glides = gliding
+        if (greeting != hello) {
+            hello = greeting
+            flaps = HELLO
+        }
         drive()
     }
 
     private fun drive() {
-        if (!flying || !visible) {
+        if (!visible) {
             job?.cancel()
             job = null
-            if (!flying) rest()
-        } else if (job == null && isAttached) {
-            job = coroutineScope.launch { run() }
+            wings = 1f
+        } else if (job == null && isAttached && (flying || flaps > 0)) {
+            job = coroutineScope.launch {
+                run()
+                job = null
+            }
         }
     }
 
@@ -114,16 +130,33 @@ private class TernNode(var color: Color, private var flying: Boolean, var stroke
 
     private suspend fun run() {
         val scale = coroutineScope.coroutineContext[MotionDurationScale]
-        snapshotFlow { scale?.scaleFactor != 0f }.collectLatest { moving ->
-            if (moving) beat() else rest()
+        fun moves() = scale?.scaleFactor != 0f
+        var beats = 0
+        // No two of a flock beat together.
+        if (glides && flaps == 0) delay(Random.nextLong(START_MS))
+        while (flying || flaps > 0) {
+            if (!moves()) {
+                flaps = 0
+                rest()
+                if (flying) snapshotFlow(::moves).first { it }
+            } else if (flaps > 0) {
+                beat(QUICK)
+                flaps--
+            } else {
+                beat(1f)
+                if (glides && ++beats % BEATS == 0) delay(Random.nextLong(GLIDE_MS, 2 * GLIDE_MS))
+            }
         }
+        rest()
     }
 
-    /** Asks for a frame about 60 times a second and redraws only when a wing tip has moved by a quarter of a pixel. */
-    private suspend fun beat() {
+    /** One beat, down and up. Asks for a frame about 60 times a second and redraws only when a wing tip has moved by a quarter of a pixel. */
+    private suspend fun beat(speed: Float) {
+        val start = withFrameNanos { it }
         while (true) {
-            val now = withFrameNanos { it }
-            wings = TernBeat.wings(now)
+            val at = ((withFrameNanos { it } - start) * speed).toLong()
+            if (at >= TernBeat.NANOS) return
+            wings = TernBeat.wings(at)
             val step = (wings * tip * 4f).toInt()
             if (step != drawn) {
                 drawn = step
@@ -154,6 +187,11 @@ private class TernNode(var color: Color, private var flying: Boolean, var stroke
         const val HINGE = 12.25f
         const val TIP = 5f
         const val WATCH_MS = 100L
+        const val HELLO = 3
+        const val QUICK = 3f
+        const val BEATS = 2
+        const val GLIDE_MS = 1_100L
+        const val START_MS = 900L
 
         /** Skips one vsync of two at 120 Hz. */
         const val TICK_MS = 9L
@@ -163,6 +201,7 @@ private class TernNode(var color: Color, private var flying: Boolean, var stroke
 /** `@keyframes beat{0%,18%{scaleY(1)}100%{scaleY(.3)}}`, 0.9 s, ease-in-out per keyframe, alternating. */
 internal object TernBeat {
     private const val HALF_NS = 900_000_000L
+    const val NANOS = 2 * HALF_NS
     private val ease = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
     fun wings(nanos: Long): Float {

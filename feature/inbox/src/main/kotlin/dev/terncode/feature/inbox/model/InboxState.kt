@@ -73,7 +73,7 @@ enum class LinkStatus { Online, Connecting, Offline }
 
 /**
  * [route] is LAN, Tailnet or Tunnel; [pingMs] is 0 while it is not measured; [seen] says when an offline machine was last
- * there. [problem]: something has to be done about it, in a few words. [behind]: it is there, and its rows are not all here.
+ * there. [problem]: why it is not there, in a few words; while it connects, why the last attempt ended. [behind]: it is there, and its rows are not all here.
  */
 @Immutable
 data class MachineLink(val status: LinkStatus, val route: String = "", val pingMs: Int = 0, val seen: String = "", val problem: String = "", val behind: Boolean = false) {
@@ -83,7 +83,7 @@ data class MachineLink(val status: LinkStatus, val route: String = "", val pingM
     val live: Boolean get() = online && !behind
 }
 
-/** [tint] is the index of a colour of the theme's environment dots. [shown] is the switch in the sheet. */
+/** [tint] is the index of a colour of the theme's environment dots. [shown]: its threads are in the list. [isOn]: it may connect; off, it is only listed in the sheet. */
 @Immutable
 data class InboxEnvironment(
     val id: String,
@@ -94,6 +94,7 @@ data class InboxEnvironment(
     val shown: Boolean = true,
     /** Pinned to the top of machine pickers (T3 #49354). */
     val pinned: Boolean = false,
+    val isOn: Boolean = true,
 )
 
 /** An agent that takes much of a strained machine. [threadId] is empty when it serves several. */
@@ -168,6 +169,9 @@ sealed interface InboxAction {
     /** The threads at work are folded or not: so it stays after a restart. */
     data class FoldWorking(val open: Boolean) : InboxAction
     data class ShowEnvironment(val id: String, val on: Boolean) : InboxAction
+
+    /** The machine connects and its threads are listed, or neither. */
+    data class SwitchEnvironment(val id: String, val on: Boolean) : InboxAction
     data class Reconnect(val id: String) : InboxAction
 
     /** The user has seen the thread as it was at [at] without opening it: T3's "Dismiss Woke" (`thread.visit`). */

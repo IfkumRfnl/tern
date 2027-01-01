@@ -203,8 +203,7 @@ class SendingTest {
         second.backend.load()
         val again = second.onMain { LiveComposer(second.backend, key) }
         assertEquals("half a thought", again.state.value.thread.draft.text)
-        second.bring(start = false)
-        second.played.isThere = false
+        second.bring(start = false, isThere = false)
         second.backend.start()
         second.until("from the outbox") { states(again) == listOf("m1" to SendState.Unknown) }
         assertEquals("on its way", again.state.value.outgoing.single().draft.text)

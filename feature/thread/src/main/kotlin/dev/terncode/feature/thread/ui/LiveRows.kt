@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import dev.terncode.design.components.Text
 import dev.terncode.design.icons.Icon
 import dev.terncode.design.icons.Icons
+import dev.terncode.design.icons.Tern
 import dev.terncode.design.press.PressLook
 import dev.terncode.design.press.tap
 import dev.terncode.design.tokens.Radius
@@ -57,7 +58,7 @@ import kotlinx.coroutines.flow.collectLatest
 
 /**
  * The one line that says a run goes on, always the last of the thread: what is done now, with light running over the
- * words, and how long the run has worked since [since] (0: not known). [open]: whether what is behind it is shown; null
+ * words, how long the run has worked since [since] (0: not known), and the tern, which flies as long as it does. [open]: whether what is behind it is shown; null
  * where nothing is. Its words begin where the text of a reply does.
  */
 @Composable
@@ -66,6 +67,8 @@ internal fun LiveLine(theme: Theme, words: () -> String, since: Long, modifier: 
         LiveWords(theme, words, Modifier.weight(1f, fill = false).sheen(theme.text.primary))
         if (since > 0) Elapsed(theme, since)
         if (open != null) Icon(if (open) Icons.ChevronDown else Icons.ChevronRight, theme.text.tertiary, Modifier.padding(start = LineMaker.ARROW_GAP.dp), size = LineMaker.ARROW.dp)
+        // Last, so that the words stay where they are when it lands.
+        Tern(theme.accent.text, Modifier.padding(start = 10.dp), size = 18.dp, flying = true, glides = true, stroke = 1.5.dp)
     }
 }
 

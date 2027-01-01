@@ -32,12 +32,12 @@ internal class LiveMachines(private val backend: Backend, private val onAdd: () 
         val machine = backend.machine(e.id)
         val used = machine?.status?.route
         val routes = machine?.let { Routes.decode(it.record.routesJson) }.orEmpty().sortedBy { it.kind }.map { RouteRow(it.route.id, name(it), it.address, it.route == used && e.link.online) }
-        val isOn = machine?.record?.isEnabled != false
+        val isOn = e.isOn
         val status = when {
             !isOn -> "Off"
             else -> when (e.link.status) {
                 LinkStatus.Online -> listOf("Connected", e.link.route).filter { it.isNotEmpty() }.joinToString(" · ")
-                LinkStatus.Connecting -> "Connecting"
+                LinkStatus.Connecting -> e.link.problem.ifEmpty { "Connecting" }
                 else -> e.link.problem.ifEmpty { "Offline" }
             }
         }

@@ -97,12 +97,13 @@ internal class SettingsFeature(private val app: AppModel) : Feature {
     @Composable
     private fun Home(theme: Theme, backend: Backend, onBack: () -> Unit) {
         val inbox by backend.inbox.state.collectAsState()
-        val online = inbox.environments.count { it.link.online }
+        val on = inbox.environments.filter { it.isOn }
+        val online = on.count { it.link.online }
         // Which machines have the page's settings is known when they are connected.
         val calls = remember(inbox.environments) { backend.allCalls() }
         val hasTools = calls.map { m -> key(m.environmentId) { m.config.collectAsState().value } }.any(::hasTools)
         val account = if (backend.connects) (backend.account.state.collectAsState().value as? AccountState.SignedIn)?.email.orEmpty() else ""
-        SettingsHome(theme, SettingsHomeState(account, if (inbox.environments.isEmpty()) "None" else "$online of ${inbox.environments.size} connected"), (if (hasTools) emptySet() else NO_TOOLS) + (if (hasHomeWidgets()) emptySet() else NO_WIDGETS), ::go, onBack)
+        SettingsHome(theme, SettingsHomeState(account, if (inbox.environments.isEmpty()) "None" else "$online of ${on.size} connected"), (if (hasTools) emptySet() else NO_TOOLS) + (if (hasHomeWidgets()) emptySet() else NO_WIDGETS), ::go, onBack)
     }
 
     fun go(page: SettingsPage) {

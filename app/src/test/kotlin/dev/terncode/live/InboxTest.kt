@@ -8,6 +8,7 @@ import dev.terncode.feature.inbox.model.Bucket
 import dev.terncode.feature.inbox.model.InboxAction
 import dev.terncode.feature.inbox.model.LineKind
 import dev.terncode.feature.inbox.model.LinkStatus
+import dev.terncode.feature.inbox.model.MachineLink
 import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.feature.thread.view.ViewPhase
 import dev.terncode.sync.ThreadLoad
@@ -149,6 +150,22 @@ class InboxTest {
         assertEquals(2, rig.rows().size, "the rows stay")
         rig.backend.inbox.dispatch(InboxAction.ShowEnvironment("env", false))
         rig.until("hidden") { rig.rows().isEmpty() }
+    }
+
+    @Test
+    fun `a machine that cannot be reached says so and can be switched off, and comes back with its threads`() {
+        val rig = Rig(directory.toFile(), keepsRows = true).also { rigs += it }.live(PlayedMachine.row("t"))
+        fun env() = rig.backend.inbox.state.value.environments.single()
+        rig.played.lose(comesBack = false)
+        rig.until("the reason: ${env().link}") { env().link == MachineLink(LinkStatus.Connecting, problem = "Not reachable, trying again") }
+        rig.backend.inbox.dispatch(InboxAction.SwitchEnvironment("env", false))
+        rig.until("off") { !env().isOn && rig.rows().isEmpty() && rig.machine.status.state == dev.terncode.sync.SessionState.Idle }
+        assertTrue(env().shown, "what the user chose for the list stays")
+        rig.played.isThere = true
+        rig.settle()
+        assertFalse(rig.machine.isOnline, "it is left alone")
+        rig.backend.inbox.dispatch(InboxAction.SwitchEnvironment("env", true))
+        rig.until("on") { env().isOn && env().link.online && rig.rows().size == 1 }
     }
 
     @Test
@@ -372,7 +389,8 @@ class InboxTest {
         val source = rig.onMain { LiveNewThread(rig.backend) }
         rig.until("the models") { source.composer.state.value.run.model.model == "tern-fast" }
         rig.played.lose(comesBack = false)
-        rig.until("away") { !rig.machine.isOnline }
+        // As the inbox says it, a moment after the machine: that is what a launch goes by.
+        rig.until("away") { rig.backend.inbox.environment("env")?.link?.online == false }
         return source
     }
 
@@ -444,8 +462,7 @@ class InboxTest {
 
         val second = Rig(directory.toFile(), outbox).also { rigs += it }
         second.backend.load()
-        second.bring(start = false)
-        second.played.isThere = false
+        second.bring(start = false, isThere = false)
         second.backend.start()
         second.until("both listed again: ${unsent(second)}") { unsent(second).map { it.title }.toSet() == setOf("By the outbox", "By launch") }
         second.onMain { second.backend.inbox.dispatch(InboxAction.DiscardUnsent(unsent(second).first { it.title == "By launch" }.key)) }

@@ -15,6 +15,7 @@ import dev.terncode.feature.inbox.model.RowLine
 import dev.terncode.feature.inbox.model.RowLineAt
 import dev.terncode.feature.inbox.model.RowToken
 import dev.terncode.feature.inbox.model.commandFits
+import dev.terncode.feature.inbox.model.RowStatusKind
 import kotlin.math.max
 
 /** A row's machine as the row shows it. */
@@ -203,13 +204,16 @@ private class CardShaper(private val s: RowStyle, private val row: InboxRow, pri
         return if (slot) x - s.markGap - (widest() - endWidth(label)).coerceAtLeast(0f) else x - s.markGap
     }
 
-    private fun endWidth(label: String) = s.endInk(row).width(label) + if (hasStatusIcon()) s.statusIcon + s.statusGap else 0f
+    private fun endWidth(label: String) = s.endInk(row).width(label) + signWidth()
+
+    private fun signWidth() = if (s.flies(row)) s.ternGap + s.tern else if (hasStatusIcon()) s.statusIcon + s.statusGap else 0f
 
     private fun hasStatusIcon() = if (s.isSlim(row)) row.bucket == Bucket.Snoozed else s.statusOf(row) != null
 
     private fun widest(): Float {
-        val status = s.statusOf(row).takeIf { !s.isSlim(row) } ?: return s.widestAgo + if (hasStatusIcon()) s.statusIcon + s.statusGap else 0f
-        return s.statusIcon + s.statusGap + s.inks.status.width(if (status.since > 0) "${status.kind.words} 23h 59m" else status.kind.words)
+        val status = s.statusOf(row).takeIf { !s.isSlim(row) } ?: return s.widestAgo + signWidth()
+        val words = if (status.since <= 0) status.kind.words else if (s.flies(row) && status.kind == RowStatusKind.Working) "59m" else "${status.kind.words} 23h 59m"
+        return signWidth() + s.endInk(row).width(words)
     }
 
     private val titleInk get() = if (row.recedes) s.inks.titleSlim else s.inks.title
@@ -224,7 +228,8 @@ private class CardShaper(private val s: RowStyle, private val row: InboxRow, pri
         RowItem.Issues -> s.pullIcon + s.pullGap + s.inks.pull.width(row.marks.issue!!.removePrefix("#"))
         RowItem.Subagents -> s.pullIcon + s.pullGap + s.inks.pull.width(row.marks.subagents.toString())
         RowItem.Agents -> s.mark + (row.marks.badge?.let { s.inks.tab.width(it.initials) + s.tabPad * 2 - s.tabOver } ?: 0f)
-        RowItem.Time -> endWidth(label)
+        // The tern stays where it is while the time beside it grows.
+        RowItem.Time -> if (s.flies(row)) widest() else endWidth(label)
         RowItem.Terminals, RowItem.Spacer -> 0f
     } + 0.5f
 

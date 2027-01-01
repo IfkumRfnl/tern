@@ -16,6 +16,10 @@ import dev.terncode.design.icons.BrandIcon
 import dev.terncode.design.icons.Brands
 import dev.terncode.design.tokens.tabular
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -31,6 +35,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.terncode.design.components.EnvDot
 import dev.terncode.design.components.IconButton
 import dev.terncode.design.components.Text
@@ -59,7 +64,7 @@ internal fun headerHeight(fontScale: Float): Dp = if (fontScale >= HUGE_TEXT) 76
 private val PillPress = PressLook(radius = 16.dp)
 private val ChipPress = PressLook(radius = 18.dp)
 
-/** `.ihead`: machines on the left, the tightest limit and settings on the right. [line] is read in draw. */
+/** `.ihead`: machines on the left, the tightest limit and settings on the right. [working]: a thread is at work, and the tern flies. [line] is read in draw. */
 @Composable
 internal fun InboxHeader(
     theme: Theme,
@@ -67,6 +72,7 @@ internal fun InboxHeader(
     environments: List<InboxEnvironment>,
     usage: List<UsageChip>,
     syncing: Boolean,
+    working: Boolean,
     line: () -> Boolean,
     onEnvironments: () -> Unit,
     open: (InboxTarget) -> Unit,
@@ -76,7 +82,7 @@ internal fun InboxHeader(
     val scale = LocalDensity.current.fontScale
     Layout(
         {
-            MachinesPill(theme, scope, environments, syncing, scale, onEnvironments)
+            MachinesPill(theme, scope, environments, syncing, working, scale, onEnvironments)
             // Every agent's meter with its figure, or as rings: the header takes the one the title leaves room for.
             Box { if (usage.isNotEmpty()) UsageMeters(theme, usage, figures = scale < HUGE_TEXT) { open(InboxTarget.Usage) } }
             Box { if (usage.isNotEmpty()) UsageMeters(theme, usage, figures = false) { open(InboxTarget.Usage) } }
@@ -113,33 +119,44 @@ private fun MachinesPill(
     scope: Scope,
     environments: List<InboxEnvironment>,
     syncing: Boolean,
+    working: Boolean,
     scale: Float,
     onClick: () -> Unit,
 ) {
-    val online = environments.count { it.link.online }
-    // T3 #51161: while rows check in, the title says so, in the accent with a sync mark, not a spinner.
+    // One that is switched off is not missing.
+    val on = environments.filter { it.isOn }
+    val online = on.count { it.link.online }
+    // T3 #51161: while rows check in, the title says so, in the accent; the tern flies for it, not a sync mark.
     val checking = syncing && scope == Scope.Threads
+    // It greets whoever opens the app or comes back to it, and whoever taps it.
+    var hello by remember { mutableIntStateOf(0) }
+    LifecycleStartEffect(Unit) {
+        hello++
+        onStopOrDispose { }
+    }
     Row(
         Modifier
-            .tap(theme, PillPress, onClick = onClick)
-            .semantics { contentDescription = "Environments, $online of ${environments.size} connected" }
+            .tap(theme, PillPress) {
+                hello++
+                onClick()
+            }
+            .semantics { contentDescription = "Environments, $online of ${on.size} connected" }
             .defaultMinSize(minHeight = Space.touch)
             .padding(horizontal = 8.dp),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
-        if (checking) Icon(Icons.Refresh, theme.accent.text, size = 20.dp)
-        else if (scope == Scope.Threads) Tern(theme.accent.text, size = 22.dp, stroke = 1.7.dp)
+        if (scope == Scope.Threads) Tern(theme.accent.text, size = 22.dp, flying = checking || working, glides = !checking, hello = hello, stroke = 1.7.dp)
         val title = if (checking) SYNCING else if (scope == Scope.Threads) "Tern Code" else scope.label
         val color = if (checking) theme.accent.text else theme.text.primary
         if (scale >= HUGE_TEXT) {
             Column(Modifier.weight(1f, fill = false)) {
                 Title(theme, title, color = color)
-                Dots(theme, environments, Modifier.padding(top = 4.dp))
+                Dots(theme, on, Modifier.padding(top = 4.dp))
             }
         } else {
             Title(theme, title, Modifier.weight(1f, fill = false), color)
-            Dots(theme, environments, Modifier.padding(start = 4.dp))
+            Dots(theme, on, Modifier.padding(start = 4.dp))
         }
     }
 }

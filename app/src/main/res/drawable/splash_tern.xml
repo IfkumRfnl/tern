@@ -1,0 +1,17 @@
+<!-- The start screen: the tern of Tern.kt beats its wings, as its quick beat there, for as long as the app needs to come up. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <group android:translateX="31.5" android:translateY="31.5" android:scaleX="1.875" android:scaleY="1.875">
+                <path android:name="wings" android:pathData="M1.5 6C7 5 10.5 7.25 12 12.25M22.5 6C17 5 13.5 7.25 12 12.25" android:strokeColor="@color/widget_accent_text" android:strokeWidth="1" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+                <path android:pathData="M12 12.25V19.5" android:strokeColor="@color/widget_accent_text" android:strokeWidth="1" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="wings">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="pathData" android:valueType="pathType" android:valueFrom="M1.5 6C7 5 10.5 7.25 12 12.25M22.5 6C17 5 13.5 7.25 12 12.25" android:valueTo="M1.5 10.375C7 10.075 10.5 10.75 12 12.25M22.5 10.375C17 10.075 13.5 10.75 12 12.25"
+                android:duration="300" android:repeatCount="infinite" android:repeatMode="reverse" android:interpolator="@android:interpolator/accelerate_decelerate"/>
+        </aapt:attr>
+    </target>
+</animated-vector>

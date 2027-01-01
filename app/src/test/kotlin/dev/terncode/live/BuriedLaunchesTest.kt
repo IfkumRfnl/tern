@@ -28,8 +28,7 @@ class BuriedLaunchesTest {
     private fun process(vararg machines: String, work: Rig.() -> Unit) = Rig(dir, keepsRows = true).use { rig ->
         rig.backend.load()
         for (m in machines) {
-            rig.bring(m, start = false)
-            rig.played.isThere = false
+            rig.bring(m, start = false, isThere = false)
         }
         rig.backend.start()
         rig.settle()

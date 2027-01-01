@@ -36,6 +36,7 @@ import dev.terncode.feature.inbox.sync.TagFilter
 import dev.terncode.protocol.decode.direct.DirectDecoder
 import dev.terncode.protocol.model.ShellThread
 import dev.terncode.sync.OlderCursor
+import dev.terncode.sync.SessionProblem
 import dev.terncode.sync.SessionState
 import dev.terncode.sync.SessionStatus
 import dev.terncode.sync.outbox.NewCommand
@@ -60,6 +61,10 @@ import kotlinx.serialization.json.put
 /** A machine as the inbox has it. Of the lane. */
 private class Env(var known: KnownMachine, val rows: EnvironmentRows) {
     var machine: Machine? = null
+    val isOn: Boolean get() = machine?.record?.isEnabled != false
+
+    /** Its threads are in the list. T3 lists none of a machine that is off. */
+    val isListed: Boolean get() = known.shown && isOn
     var texts: RequestTexts? = null
     var status = SessionStatus(SessionState.Idle)
     var isLoadingOlder = false
@@ -88,6 +93,7 @@ internal class LiveInbox(
     private val lane: ScheduledExecutorService,
     private val on: (environmentId: String, missing: () -> Unit, work: (Machine) -> Unit) -> Unit,
     private val changedMachines: (List<KnownMachine>) -> Unit,
+    private val switch: (environmentId: String, on: Boolean) -> Unit,
     private val notice: (String) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
     private val folds: WholeFile? = null,
@@ -217,6 +223,9 @@ internal class LiveInbox(
         dirty()
     }
 
+    /** A machine has other ways, or was switched on or off. */
+    fun renewed() = dirty()
+
     /** A machine that is paired again can have another name. */
     fun renamed(id: String, name: String) = onLane {
         envs[id]?.let { it.known = it.known.copy(name = name) }
@@ -297,16 +306,16 @@ internal class LiveInbox(
     private fun build() {
         links()
         updateSnoozes()
-        val hidden = envs.values.filter { !it.known.shown }.mapTo(HashSet()) { it.known.id }
+        val hidden = envs.values.filter { !it.isListed }.mapTo(HashSet()) { it.known.id }
         val before = flow.value
         val environments = envs.values.map(::environment).let { if (it == before.environments) before.environments else it }
         // A moved thread and the copy it left are one conversation: it stands where it goes on, if that is listed.
-        val left = envs.values.flatMapTo(HashSet()) { e -> if (e.known.shown) e.rows.cameFrom.values else emptyList() }
+        val left = envs.values.flatMapTo(HashSet()) { e -> if (e.isListed) e.rows.cameFrom.values else emptyList() }
         // Moved twice, with the machine between them unknown here or off: the last one names the copy the first one points to (T3 cc9ce1bad).
         val passed = left.toHashSet()
-        envs.values.flatMapTo(left) { e -> e.rows.moved.filterValues { to -> to in passed || envs[to.environmentId]?.let { if (it.rows.thread(to.threadId) != null) it.known.shown else isGone(it, to.threadId) } == true }.keys.map { ThreadKey(e.known.id, it) } }
+        envs.values.flatMapTo(left) { e -> e.rows.moved.filterValues { to -> to in passed || envs[to.environmentId]?.let { if (it.rows.thread(to.threadId) != null) it.isListed else isGone(it, to.threadId) } == true }.keys.map { ThreadKey(e.known.id, it) } }
         // As T3 lists them: a task delegated from a thread that is listed stands under it (threadShell.ts delegatedUnderParent).
-        envs.values.flatMapTo(left) { e -> e.rows.delegated.filterValues { from -> envs[from.environmentId]?.rows?.isListedParent(from.threadId) == true }.keys.map { ThreadKey(e.known.id, it) } }
+        envs.values.flatMapTo(left) { e -> e.rows.delegated.filterValues { from -> envs[from.environmentId]?.takeIf { it.isListed }?.rows?.isListedParent(from.threadId) == true }.keys.map { ThreadKey(e.known.id, it) } }
         // Threads the user hid by their tags on another client stay hidden here (T3 threadTagFilter.ts).
         val byTag = InboxLinks.hiddenByTags(envs.values.map { Triple(it.known.id, it.rows, it.machine?.catalog) })
         left += byTag
@@ -316,20 +325,20 @@ internal class LiveInbox(
         val rows = envs.values.flatMap { e -> if (e.known.id in stale) e.rows.all.map { it.withSyncing(true) } else e.rows.all }.let { all -> if (left.isEmpty()) all else all.filter { it.key !in left } }
         val groupsOn = groupsOn(before.groupsOn)
         // T3's Thread groups: here, off the main thread, so the list only draws them.
-        val sections = ThreadGroups.sections(buildSections(rows, hidden, envs.values.filter { it.known.shown }.sumOf { it.rows.older }, settledFrom()), groupsOn)
-        val projects = envs.values.filter { it.known.shown }.flatMap { it.rows.projects }
+        val sections = ThreadGroups.sections(buildSections(rows, hidden, envs.values.filter { it.isListed }.sumOf { it.rows.older }, settledFrom()), groupsOn)
+        val projects = envs.values.filter { it.isListed }.flatMap { it.rows.projects }
         val settled = sections.firstOrNull { it.bucket == dev.terncode.feature.inbox.model.Bucket.Settled }?.total ?: 0
         if (settled != lastSettled) {
             lastSettled = settled
             // Counts only: to compare with what T3's desktop app says.
-            Evidence.note("settled") { mapOf("total" to settled, "hiddenUnder" to left.size, "older" to envs.values.filter { it.known.shown }.joinToString("/") { "${it.rows.older}" }) }
+            Evidence.note("settled") { mapOf("total" to settled, "hiddenUnder" to left.size, "older" to envs.values.filter { it.isListed }.joinToString("/") { "${it.rows.older}" }) }
         }
         flow.value = InboxState(
             environments, usage, if (sections == before.sections) before.sections else sections, if (projects == before.projects) before.projects else projects,
             envs.values.any { isBehind(it) && it.known.id !in out }, messageHits = messages.hits?.let { h -> if (byTag.isEmpty()) h else h.copy(threads = h.threads.filter { it.key !in byTag }) }, workingOpen = workingOpen, strains = strains, scopes = scopes,
-            loaded = envs.values.any { it.known.shown && !it.rows.isFirst }, unsent = unsent,
+            loaded = envs.values.any { it.isListed && !it.rows.isFirst }, unsent = unsent,
             // T3 shows it in place of the title while a machine is there; before that its own connecting words stand.
-            syncingThreads = envs.values.any { it.known.shown && it.known.id in checks.syncing } && envs.values.any { it.known.shown && it.status.state == SessionState.Ready && !it.rows.isFirst },
+            syncingThreads = envs.values.any { it.isListed && it.known.id in checks.syncing } && envs.values.any { it.isListed && it.status.state == SessionState.Ready && !it.rows.isFirst },
             groupsOn = groupsOn, groups = ThreadGroups.joinable(rows, groupsOn).let { if (it == before.groups) before.groups else it },
         )
         for (o in observers) o()
@@ -397,13 +406,13 @@ internal class LiveInbox(
 
     /** Rows of work in hand say how their machine is reached; a parent says Working while a task of it works elsewhere. */
     private fun links() {
-        for (e in envs.values) e.rows.link(InboxLinks.phase(e.status, e.machine != null, broken.isNotEmpty() || e.machine?.record?.isEnabled == false))
+        for (e in envs.values) e.rows.link(InboxLinks.phase(e.status, e.machine != null, broken.isNotEmpty() || !e.isOn))
         val remote = InboxLinks.remoteWork(envs.values.map { (it.status.state == SessionState.Ready) to it.rows })
         for (e in envs.values) e.rows.remoteWork(remote[e.known.id].orEmpty())
     }
 
     /** The highest place below which a machine that is there may have more. */
-    private fun settledFrom() = envs.values.filter { it.known.shown && it.status.state == SessionState.Ready }.maxOfOrNull { it.settledFrom } ?: 0
+    private fun settledFrom() = envs.values.filter { it.isListed && it.status.state == SessionState.Ready }.maxOfOrNull { it.settledFrom } ?: 0
 
     /** T3 #49772: machines that are often offline and do not answer are not waited for while another one is there. */
     private fun leftOut(): Set<String> = OftenOffline.leftOut(
@@ -433,12 +442,19 @@ internal class LiveInbox(
         val link = when {
             env.status.state == SessionState.Ready -> MachineLink(LinkStatus.Online, env.status.route?.let(::routeName).orEmpty(), behind = env.isBehind || env.rows.isFirst)
             broken.isNotEmpty() -> MachineLink(LinkStatus.Offline, problem = broken)
-            env.machine == null || env.status.state in CONNECTING -> MachineLink(LinkStatus.Connecting)
+            env.machine == null || env.status.state in CONNECTING -> MachineLink(LinkStatus.Connecting, problem = env.status.problem?.let { trying(it, env.machine?.isOnlyConnect == true) }.orEmpty())
             // The app ended while it was connecting to it. Trying again is the user's: Reconnect is next to these words.
             env.status.state == SessionState.Paused -> MachineLink(LinkStatus.Offline, problem = "The app closed while connecting")
             else -> MachineLink(LinkStatus.Offline, problem = env.status.problem?.words(env.machine?.isOnlyConnect == true).orEmpty())
         }
-        return InboxEnvironment(env.known.id, env.known.name, kinds[env.known.id] ?: MachineKind.Server, env.known.tint, link, env.known.shown, pinned = env.known.id in pins)
+        return InboxEnvironment(env.known.id, env.known.name, kinds[env.known.id] ?: MachineKind.Server, env.known.tint, link, env.known.shown, pinned = env.known.id in pins, isOn = env.isOn)
+    }
+
+    /** Why the last attempt ended, while the next one waits or runs. */
+    private fun trying(problem: SessionProblem, isOnlyConnect: Boolean) = when (problem) {
+        SessionProblem.Unreachable -> "Not reachable, trying again"
+        SessionProblem.Lost -> "Reconnecting"
+        else -> problem.words(isOnlyConnect)
     }
 
     /** A row by its key, as the screen has it. Any thread. */
@@ -458,6 +474,11 @@ internal class LiveInbox(
                 envs[action.id]?.let { it.known = it.known.copy(shown = action.on) }
                 changedMachines(envs.values.map { it.known })
                 dirty()
+            }
+            is InboxAction.SwitchEnvironment -> {
+                // Switched on, it is listed too: the switch says both.
+                if (action.on) dispatch(InboxAction.ShowEnvironment(action.id, true))
+                switch(action.id, action.on)
             }
             is InboxAction.Reconnect -> on(action.id, {}) { it.retryNow() }
             InboxAction.LoadOlderSettled -> onLane(::loadOlder)
@@ -563,7 +584,7 @@ internal class LiveInbox(
 
     /** Every machine that is there is asked; what a fast one found does not wait for a slow one. */
     private fun search(query: String) {
-        val asked = envs.values.filter { env -> env.known.shown && env.status.state == SessionState.Ready && env.machine != null }
+        val asked = envs.values.filter { env -> env.isListed && env.status.state == SessionState.Ready && env.machine != null }
         messages.asked(query, asked.size)
         dirty()
         for (env in asked) {
@@ -594,7 +615,7 @@ internal class LiveInbox(
 
     /** The next page, of the machines whose threads would stand highest: as T3's client reads them. */
     private fun loadOlder() {
-        val able = envs.values.filter { it.known.shown && it.rows.frontier != null }
+        val able = envs.values.filter { it.isListed && it.rows.frontier != null }
         // One that is away holds none of the others back (T3 #55406): it is asked, and said to be away, when no other has more.
         val there = able.filter { it.status.state == SessionState.Ready }.ifEmpty { able }
         val top = there.maxOfOrNull { it.settledFrom } ?: return

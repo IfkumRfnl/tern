@@ -129,12 +129,14 @@ private fun Head(theme: Theme, control: InboxControl, list: InboxListState) {
         derivedStateOf { list.scroll.firstVisibleItemIndex > 0 || list.scroll.firstVisibleItemScrollOffset > 4 }
     }
     val state = list.state
+    val working = remember(state.sections) { state.sections.any { s -> s.rows.any { it.atWork } } }
     InboxHeader(
         theme,
         control.scope,
         state.environments,
         state.usage,
         state.syncingThreads,
+        working,
         line = { control.scope == Scope.Threads && moved.value },
         onEnvironments = control::openEnvironments,
         open = control::open,

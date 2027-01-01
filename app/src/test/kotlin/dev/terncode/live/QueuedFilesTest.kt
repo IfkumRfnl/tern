@@ -52,8 +52,7 @@ class QueuedFilesTest {
     /** The next process, with "env" still away. */
     private fun Rig.again(key: ThreadKey): Rig {
         backend.load()
-        bring(start = false)
-        played.isThere = false
+        bring(start = false, isThere = false)
         backend.start()
         until("still queued, with its file") { backend.sends(key).all.singleOrNull()?.attachments?.singleOrNull()?.remoteId == "up-id" }
         settle()
@@ -98,8 +97,7 @@ class QueuedFilesTest {
         val launch = folder.listFiles()!!.single()
         fun stillHeld() = Rig(dir, keepsRows = true).use { rig ->
             rig.backend.load()
-            rig.bring(start = false)
-            rig.played.isThere = false
+            rig.bring(start = false, isThere = false)
             rig.backend.start()
             rig.settle()
             assertTrue(rig.backend.attachments[Drafts.NEW].isEmpty(), "the next project would get this file")
@@ -164,8 +162,7 @@ class QueuedFilesTest {
     /** In the process after that one. */
     private fun nothingIsLeft() = Rig(dir, keepsRows = true).use { rig ->
         rig.backend.load()
-        rig.bring(start = false)
-        rig.played.isThere = false
+        rig.bring(start = false, isThere = false)
         rig.backend.start()
         rig.settle()
         assertTrue(rig.backend.unsent.tasks().isEmpty())
@@ -179,8 +176,7 @@ class QueuedFilesTest {
         Rig(dir, keepsRows = true).use { rig ->
             val b = rig.backend
             b.load()
-            rig.bring(start = false)
-            rig.played.isThere = false
+            rig.bring(start = false, isThere = false)
             b.start()
             // At once: its Sends has only begun to wait.
             b.unsent.discard(UnsentDesk.PENDING + "m")

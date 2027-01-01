@@ -12,6 +12,7 @@ import dev.terncode.feature.inbox.model.InboxRow
 import dev.terncode.feature.inbox.model.RowLayout
 import dev.terncode.feature.inbox.model.RowStatus
 import dev.terncode.feature.inbox.model.RowStatusKind
+import dev.terncode.feature.inbox.model.workingDuration
 import dev.terncode.feature.inbox.model.ago
 import dev.terncode.feature.inbox.model.elapsed
 import dev.terncode.feature.inbox.model.snoozeWake
@@ -68,6 +69,10 @@ internal class RowStyle(
     val statusIcon = px(13f)
     val statusGap = px(4f)
 
+    /** The tern of a thread at work, the last of its line, and the room before it. */
+    val tern = px(TERN)
+    val ternGap = px(6f)
+
     // The line below: the machine's icon (13 dp, T3 `machineIconSize`), the pull request (12 dp), the provider (14 dp).
     val machineIcon = px(13f)
     val pullIcon = px(12f)
@@ -112,6 +117,9 @@ internal class RowStyle(
 
     fun isSlim(row: InboxRow) = row.bucket == Bucket.Snoozed || row.bucket == Bucket.Settled
 
+    /** Its end is how long it has worked, and a flying tern. */
+    fun flies(row: InboxRow) = row.atWork && !isSlim(row)
+
     /** What the end of a card says: its status, Working for a thread at work, else its time (T3 `threadRowStatusLabel`). */
     fun statusOf(row: InboxRow): RowStatus? = row.shown ?: if (row.working) RowStatus(RowStatusKind.Working, row.time.workingSince) else null
 
@@ -123,12 +131,18 @@ internal class RowStyle(
     fun rowLabel(row: InboxRow, now: Long): String = when {
         row.bucket == Bucket.Snoozed && row.time.snoozedUntil > 0 -> snoozeWake(row.time.snoozedUntil, now)
         isSlim(row) -> ago(now - row.time.activityAt)
-        else -> statusOf(row)?.label(now) ?: ago(now - row.time.activityAt)
+        // The tern says Working; the time is enough beside it.
+        else -> statusOf(row)?.let { if (it.kind == RowStatusKind.Working && it.since > 0) workingDuration(now - it.since) else it.label(now) } ?: ago(now - row.time.activityAt)
     }
 
     /** Search results. */
     fun clockInk(row: InboxRow): Ink = if (row.working) inks.clock else inks.time
 
     /** The ink of a card's end label. */
-    fun endInk(row: InboxRow): Ink = if (!isSlim(row) && statusOf(row) != null) inks.status else inks.ago
+    fun endInk(row: InboxRow): Ink = if (flies(row)) inks.clock else if (!isSlim(row) && statusOf(row) != null) inks.status else inks.ago
+
+    companion object {
+        /** In dp. */
+        const val TERN = 16f
+    }
 }
