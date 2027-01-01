@@ -16,7 +16,13 @@ class FakeLink : EnvironmentLink {
         }
     }
 
-    class Ticket : SocketTicket
+    class Ticket : SocketTicket {
+        var isDiscarded = false
+
+        override fun discard() {
+            isDiscarded = true
+        }
+    }
 
     val described = ArrayList<Asked<Machine>>()
     val authorized = ArrayList<Asked<SocketTicket>>()

@@ -92,6 +92,9 @@ class FakeMachine : AutoCloseable {
     /** Null: the upgrade is refused with this status. */
     var refuseSocket: Int? = null
 
+    /** An upgrade it does not know the sender of is refused with 401. */
+    var admits: (Asked) -> Boolean = { true }
+
     /** What it negotiates; null for nothing. */
     var extensions: String? = null
     var onText: (Peer, String) -> Unit = { _, _ -> }
@@ -115,8 +118,9 @@ class FakeMachine : AutoCloseable {
         val out = socket.getOutputStream()
         val upgrade = request.headers["upgrade"] != null
         asked += request
-        if (upgrade && refuseSocket == null) return talk(request, socket, DataInputStream(input), out)
-        val told = if (upgrade) Told(checkNotNull(refuseSocket)) else handler(request)
+        val refusal = refuseSocket ?: if (upgrade && !admits(request)) 401 else null
+        if (upgrade && refusal == null) return talk(request, socket, DataInputStream(input), out)
+        val told = if (upgrade) Told(checkNotNull(refusal)) else handler(request)
         if (told.silent) return
         val bytes = told.body.toByteArray().let { if (told.gzip) ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { g -> g.write(it) } }.toByteArray() else it }
         val date = DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.ofEpochSecond(Instant.now().epochSecond + clockOffset).atOffset(ZoneOffset.UTC))

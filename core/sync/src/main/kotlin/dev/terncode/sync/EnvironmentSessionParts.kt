@@ -92,6 +92,78 @@ internal class RouteRace(
     private companion object { const val NEARBY = 2_500L }
 }
 
+/** The orchestration protocol this client speaks. */
+internal const val PROTOCOL = 2
+
+/**
+ * A way in beside a socket that may be dead, for as long as [isSilent] says so. All of [direct] are gone in by at once, and the
+ * first of [asked] that is the right machine. When all have failed they are tried again, after 250 ms and then longer: the new
+ * network is often not ready yet (T3 connection/supervisor.ts at ededc82fb3, MIT, see NOTICE). [done] gets nulls when the old
+ * socket came back or nothing can pass.
+ */
+internal class Replacement(
+    private val environmentId: String,
+    private val direct: List<Route>,
+    private val asked: List<Route>,
+    private val link: EnvironmentLink,
+    private val clock: SyncClock,
+    private val isSilent: () -> Boolean,
+    private val done: (Route?, SocketTicket?) -> Unit,
+) : Cancellable {
+    private val calls = HashMap<Route, Cancellable>()
+    private var other: Cancellable? = null
+    private var waiting = 0
+    private var tries = 0
+    private var mayPass = false
+    private var isOver = false
+
+    fun start() {
+        mayPass = false
+        waiting = direct.size + if (asked.isEmpty()) 0 else 1
+        direct.forEach(::enter)
+        if (asked.isNotEmpty()) other = RouteRace(environmentId, asked, link, clock) { route, machine, _ ->
+            if (!isOver) if (route != null && machine?.protocol == PROTOCOL) enter(route) else failed(SessionProblem.Unreachable)
+        }.also { it.start() }
+    }
+
+    private fun enter(route: Route) {
+        calls[route] = link.authorize(route) { answer ->
+            if (isOver) return@authorize
+            when (answer) {
+                is LinkAnswer.Failed -> failed(answer.problem)
+                is LinkAnswer.Given -> if (isSilent()) {
+                    // What it gave would end with it.
+                    calls.remove(route)
+                    finish(route, answer.value)
+                } else finish(null, null)
+            }
+        }
+    }
+
+    private fun failed(problem: SessionProblem) {
+        if (problem == SessionProblem.Unreachable) mayPass = true
+        if (--waiting > 0) return
+        if (!mayPass || !isSilent()) return finish(null, null)
+        other = clock.after(FIRST shl minOf(tries++, MOST)) { if (!isOver) if (isSilent()) start() else finish(null, null) }
+    }
+
+    private fun finish(route: Route?, ticket: SocketTicket?) {
+        cancel()
+        done(route, ticket)
+    }
+
+    override fun cancel() {
+        isOver = true
+        other?.cancel()
+        calls.values.forEach(Cancellable::cancel)
+    }
+
+    private companion object {
+        const val FIRST = 250L
+        const val MOST = 4
+    }
+}
+
 /**
  * Routes that said who they are and then did not let us in: left alone for five minutes, as long as there is another way that
  * is not as good. Without this a nearby address that answers and does not work would win every attempt.

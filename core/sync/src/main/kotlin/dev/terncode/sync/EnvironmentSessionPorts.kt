@@ -18,7 +18,10 @@ data class Route(val id: String, val address: String, val rank: Int = 0) {
 class Machine(val environmentId: String, val protocol: Int, val shell: ShellIdentity?)
 
 /** The way to one opening of a socket, with the credential in it. It is used once and never printed. */
-interface SocketTicket
+interface SocketTicket {
+    /** It is not used after all. */
+    fun discard() = Unit
+}
 
 /** Why a machine cannot be used now. The first four are not over by themselves: something has to be done about them. */
 enum class SessionProblem { NotPaired, ClientTooOld, ServerTooOld, NoRoute, ApprovalPending, OtherMachine, Unreachable, Lost }

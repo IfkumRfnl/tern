@@ -219,6 +219,7 @@ private class PairedMachine(private val script: MachineScript, token: String, is
         val now = System.currentTimeMillis() / 1_000
         stored[ENV] = MachineToken(Secret(token), if (isDue) now + 5 else now + 3_600, 3_600, true).encode()
         machine.handler = ::answer
+        machine.admits = { "wsTicket" in it.query } // The suite is about tickets.
     }
 
     private fun denied() = Told(401, """{"_tag":"EnvironmentAuthInvalidError","code":"auth_invalid","reason":"invalid_credential","traceId":"0123456789abcdef"}""")

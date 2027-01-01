@@ -11,6 +11,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Call
 import okhttp3.ConnectionPool
@@ -109,7 +110,16 @@ class NetEngine(val identity: ClientIdentity, val clock: ServerClock = ServerClo
 
     /** Connections of the old network are not worth a try. */
     fun networkChanged() {
-        if (built.isInitialized()) io(::dropIdle)
+        if (!built.isInitialized()) return
+        isMoved.set(true)
+        io(::settle)
+    }
+
+    private val isMoved = AtomicBoolean()
+
+    /** What goes out at once after a change of network must not take one of them either. Not on the main thread. */
+    internal fun settle() {
+        if (isMoved.getAndSet(false)) dropIdle()
     }
 
     /** Closes the connections nothing goes over now. Not on the main thread. */

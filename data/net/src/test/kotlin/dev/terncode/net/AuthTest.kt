@@ -154,7 +154,7 @@ class AuthTest {
         assertEquals(key.publicKey.members.getValue("x"), FakeMachine.signedBy(request))
         assertEquals("/ws", url.encodedPath)
         val names = listOf("wsTicket", "dpop", "clientSurface", "clientAppVersion", "clientDeviceType", "clientOs", "orchestrationProtocol", "clientCapabilities", "frameParts")
-        assertEquals(names, url.queryParameterNames.toList())
+        assertEquals(names.toSet(), url.queryParameterNames)
         assertEquals(listOf("ticket-1", "mobile", "2", "settingsSecretReferences,httpUsageLimitSources", "1"), listOf("wsTicket", "clientSurface", "orchestrationProtocol", "clientCapabilities", "frameParts").map(url::queryParameter))
         val proof = checkNotNull(Asked("GET", "/ws", mapOf("dpop" to url.queryParameter("dpop")!!), emptyMap(), "").proof)
         assertEquals("GET" to "${machine.base}ws", proof.string("htm") to proof.string("htu"))

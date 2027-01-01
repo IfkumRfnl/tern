@@ -65,13 +65,16 @@ class ShellSession(private val ports: SyncPorts, listener: ShellListener) {
 
     /**
      * The machine answered and said what it is, the socket is not open yet: the rows are asked for at once. The
-     * subscription uses the answer if the configuration agrees with [identity].
+     * subscription uses the answer if the configuration agrees with [identity]. Rows that can resume are not asked for: the
+     * socket brings what is new, and the answer would only hold it up (T3 state/environmentShells.ts at e0515198b2).
      */
     fun prepared(identity: ShellIdentity) {
         if (closed || early != null && early?.identity == identity) return
         early?.cancel()
         // Values of a socket that closed must not land on the rows this loads.
         endAttempt()
+        early = null
+        if (opened && state.data != null && canResume(identity)) return
         early = EarlyLoad(identity).also { it.start() }
     }
 
@@ -317,7 +320,9 @@ class ShellSession(private val ports: SyncPorts, listener: ShellListener) {
 
         /** Replay does not refresh rows that left the window or that the server rebuilt, so drift grows with age. */
         const val RESUME_MAX_AGE = 12L * 60 * 60 * 1000
-        const val GRACE = 3_000L
+
+        /** T3's, once the socket is open. */
+        const val GRACE = 30L
 
         /** T3 `SHELL_SYNC_COMPLETION_TIMEOUT`. */
         const val SYNC_LIMIT = 30_000L

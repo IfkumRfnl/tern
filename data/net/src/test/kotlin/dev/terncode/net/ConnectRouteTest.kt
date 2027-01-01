@@ -47,6 +47,7 @@ class ConnectRouteTest {
     private val connect = Route("connect:acc-1:${machine.base}", machine.base)
 
     init {
+        machine.admits = { it.headers["authorization"]?.removePrefix("DPoP ") in good }
         machine.handler = { r ->
             val token = r.headers["authorization"]?.removePrefix("DPoP ")
             when {
@@ -99,11 +100,11 @@ class ConnectRouteTest {
         good.remove("connect-1")
         good += "connect-2"
         assertTrue(authorize(connect) is LinkAnswer.Given)
-        assertEquals(listOf("connect-1", "connect-2"), used())
+        assertEquals(listOf("connect-1", "connect-1", "connect-2"), used(), "with the upgrade, and for a ticket")
         assertEquals(listOf("connect-1"), access.refused.toList())
         good.remove("connect-2")
         assertEquals(SessionProblem.Unreachable, (authorize(connect) as LinkAnswer.Failed).problem)
-        assertEquals(1, used().drop(2).size, "the same token is not tried twice")
+        assertEquals(2, used().drop(3).size, "the same token is not tried twice for a ticket")
         assertTrue("paired-token" in shelf.tokens.getValue("env-1"))
     }
 

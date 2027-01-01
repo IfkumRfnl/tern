@@ -47,7 +47,6 @@ class SocketTest {
     fun `the upgrade has the official client's query, and the requests its flags`() {
         rig.open()
         val query = rig.machine.asked.single { it.path == "/ws" }.query
-        assertEquals("ticket-1", query["wsTicket"])
         assertEquals("2", query["orchestrationProtocol"])
         assertEquals("settingsSecretReferences,httpUsageLimitSources", query["clientCapabilities"])
         assertEquals("1", query["frameParts"])
@@ -308,7 +307,7 @@ class SocketTest {
             r.machine.refuseSocket = status
             r.open()
             assertEquals(listOf("closed"), r.events.toList())
-            assertEquals(1, r.machine.count("/ws"), "asked once")
+            assertEquals(2, r.machine.count("/ws"), "asked once by its headers and once with a ticket")
         }
     }
 

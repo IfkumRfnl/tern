@@ -72,8 +72,8 @@ class EnvironmentSession(
     private var pulse: Pulse? = null
     private var socket: LinkSocket? = null
 
-    /** The ticket of a socket to replace a silent one after a resume: see [replaceSilent]. */
-    private var spare: Cancellable? = null
+    /** Looks for a socket in the place of one that may be dead: see [replaceSilent]. */
+    private var spare: Replacement? = null
     private val mark = Marked(ports)
     private val avoided = Avoided(clock)
 
@@ -173,13 +173,13 @@ class EnvironmentSession(
         }
     }
 
-    /** The default network is another one. A socket can live on (a VPN): it has a while to show it, see [probe]. */
+    /** The default network is another one. A socket can live on (a VPN): it has until another is there to show it, see [probe]. */
     fun networkChanged() {
         if (!running) return
         avoided.clear()
         when (status.state) {
             SessionState.Ready -> {
-                probe()
+                probe(resume = false)
                 betterPause = BETTER_FIRST
                 lookForBetter()
             }
@@ -402,6 +402,7 @@ class EnvironmentSession(
                     answer !is LinkAnswer.Given -> avoided.add(route)
                     // Its answer would be lost with the socket, and it would have to be looked up.
                     sync.commands().any { sync.status(it) == OutboxStatus.InFlight } -> {
+                        answer.value.discard()
                         betterDue?.cancel()
                         betterDue = clock.after(BETTER_BUSY) { if (mine == attempt) lookForBetter() }
                     }
@@ -430,37 +431,45 @@ class EnvironmentSession(
     }
 
     /**
-     * [resume]: the app came back, and a socket that died meanwhile gives no sign: it may be replaced early. The limits are T3's
-     * (`probeTimeoutFor` and `REMOTE_SILENT_SOCKET_AFTER`, connection/supervisor.ts at bd8b92385): around the world an answer
-     * may take longer than three seconds on a line that works, and hanging up only makes it slower.
+     * The socket is asked for a sign, and another is looked for beside it: at once when the network is another one (T3 #70499,
+     * connection/supervisor.ts at ededc82fb3), after 150 ms when the app came back ([resume]; T3 #48468,
+     * `RESUME_REPLACEMENT_AFTER`), since a healthy one answers sooner. The limits are T3's (`probeTimeoutFor`): around the
+     * world an answer may take longer than three seconds on a line that works, and hanging up only makes it slower.
      */
-    private fun probe(resume: Boolean = false) {
+    private fun probe(resume: Boolean) {
         val open = socket ?: return
+        val used = status.route ?: return
         val mine = attempt
         val before = open.received
-        val isFar = status.route?.isSecure == true
         open.ping()
-        if (resume || isFar) clock.after(if (resume) RESUME_REPLACEMENT_AFTER else FAR_REPLACEMENT_AFTER) { if (mine == attempt && open.received == before) replaceSilent(open, before) }
-        // Out of the machine's own network its address there is silent at once, and there is another way.
-        val limit = if (isFar) FAR_PROBE_LIMIT else if (usable().size > 1) NEARBY_PROBE_LIMIT else PROBE_LIMIT
+        if (resume) clock.after(RESUME_REPLACEMENT_AFTER) { if (mine == attempt && open.received == before) replaceSilent(open, before, used, hasMoved = false) }
+        else {
+            // What was begun on the old network hangs.
+            spare?.cancel()
+            spare = null
+            replaceSilent(open, before, used, hasMoved = true)
+        }
+        // Out of the machine's own network its address there is silent at once, and there may be another way that is not tried yet.
+        val routes = usable()
+        val limit = if (used.isSecure) FAR_PROBE_LIMIT else if (resume && routes.size > 1 && routes.none { it.isSecure }) NEARBY_PROBE_LIMIT else PROBE_LIMIT
         clock.after(limit) { if (mine == attempt && open.received == before) fail(SessionProblem.Lost) }
     }
 
     /**
-     * T3 #48468 (`RESUME_REPLACEMENT_AFTER`, client-runtime connection/supervisor.ts at 2fe9f932): a probe still unanswered
-     * after 150 ms asks for a ticket beside the socket. Whichever comes first wins: a frame of the old socket drops the
-     * ticket; a ticket while it is still silent opens a new socket in its place. A ticket that fails decides nothing.
+     * Whichever comes first wins: a frame of the old socket, or a new one in its place. A route with a proven name is gone in by
+     * directly, also when it is not the one in use: out of the house it is the one that works. On another network an address
+     * without one may be another machine's, so that has to say who it is before it gets a token.
      */
-    private fun replaceSilent(open: LinkSocket, before: Long) {
-        val route = status.route ?: return
+    private fun replaceSilent(open: LinkSocket, before: Long, used: Route, hasMoved: Boolean) {
         if (spare != null) return
-        val mine = attempt
-        spare = ports.link.authorize(route) { answer ->
-            if (mine != attempt) return@authorize
+        val routes = usable()
+        val direct = if (used.isSecure) listOf(used) else listOfNotNull(used.takeUnless { hasMoved }, routes.firstOrNull { it.isSecure })
+        val asked = if (hasMoved && !used.isSecure) routes.filterNot { it.isSecure } else emptyList()
+        if (direct.isEmpty() && asked.isEmpty()) return
+        spare = Replacement(environmentId, direct, asked, ports.link, clock, { open.received == before }) { route, ticket ->
             spare = null
-            if (open.received != before || answer !is LinkAnswer.Given) return@authorize
-            swap(route, answer.value, SessionProblem.Lost)
-        }
+            if (route != null && ticket != null) swap(route, ticket, SessionProblem.Lost)
+        }.also { it.start() }
     }
 
     private fun fail(problem: SessionProblem) {
@@ -510,7 +519,6 @@ class EnvironmentSession(
     }
 
     private companion object {
-        const val PROTOCOL = 2
         val CONNECTING = setOf(SessionState.Resolving, SessionState.Authorizing, SessionState.Opening, SessionState.ConfigSync)
         val LASTING = setOf(SessionProblem.NotPaired, SessionProblem.ClientTooOld, SessionProblem.ServerTooOld, SessionProblem.NoRoute)
         val DELAYS = longArrayOf(250, 500, 1_000, 2_000, 4_000)
@@ -519,7 +527,6 @@ class EnvironmentSession(
         const val MINUTE = 60_000L
         const val PROBE_LIMIT = 3_000L
         const val FAR_PROBE_LIMIT = 15_000L
-        const val FAR_REPLACEMENT_AFTER = 2_500L
         const val NEARBY_PROBE_LIMIT = 750L
         const val RESUME_REPLACEMENT_AFTER = 150L
         const val TICKET_PATIENCE = 1_200L

@@ -33,6 +33,17 @@ internal class Cancelling : Cancellable {
         return !isCancelled && !isRefused
     }
 
+    private var ended: (() -> Unit)? = null
+
+    /** [work] is done when it is let go, at once if it was already. */
+    fun onCancel(work: () -> Unit) {
+        val isLate = synchronized(this) {
+            ended = work
+            isCancelled
+        }
+        if (isLate) work()
+    }
+
     private var isRefused = false
 
     /** No call is made any more; whoever waits is told that it failed. */
@@ -45,11 +56,12 @@ internal class Cancelling : Cancellable {
     fun cut() = synchronized(this) { call }?.cancel() ?: Unit
 
     override fun cancel() {
-        val running = synchronized(this) {
+        val (running, work) = synchronized(this) {
             isCancelled = true
-            call
+            call to ended
         }
         running?.cancel()
+        work?.invoke()
     }
 }
 
@@ -71,6 +83,7 @@ internal class MachineHttp(private val engine: NetEngine) {
      * try, with a proof of its own, since a machine takes each only once.
      */
     fun send(step: String, request: Request, limits: Limits, cancelling: Cancelling?, socket: Boolean = false, fresh: Boolean = false, again: () -> Request = { request }): HttpAnswer {
+        engine.settle()
         if (!socket && !fresh && engine.isQuiet(request.url)) {
             // It may be gone. What only reads tries it for a moment, since a new connection costs round trips. The rest is not
             // sent twice, so it goes over a new one.

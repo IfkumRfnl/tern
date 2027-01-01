@@ -32,6 +32,12 @@ internal class MachineTime(private val nanos: () -> Long = System::nanoTime) {
         known = Known(server - if (PairingLink.kindOf(base) == PairingLink.Kind.LOOPBACK) 0 else PROOF_WINDOW, nanos())
     }
 
+    /** An upgrade's answer may have no `date`. That the machine took a proof made at [epochSeconds] says as much as above. */
+    fun tookProof(epochSeconds: Long) {
+        val least = epochSeconds * 1_000 - PROOF_WINDOW
+        if ((millis() ?: Long.MIN_VALUE) < least) known = Known(least, nanos())
+    }
+
     fun millis(): Long? = known?.let { it.millis + (nanos() - it.nanos) / 1_000_000 }
 
     private companion object {

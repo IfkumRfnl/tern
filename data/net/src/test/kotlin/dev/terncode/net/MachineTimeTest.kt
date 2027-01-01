@@ -38,6 +38,15 @@ class MachineTimeTest {
     }
 
     @Test
+    fun `a proof that was taken says it as loosely, and nothing more exact is lost for it`() {
+        time.tookProof(millis / 1_000)
+        assertEquals(millis - 330_000, time.millis())
+        time.learn("http://127.0.0.1:9/".toHttpUrl(), date)
+        time.tookProof(millis / 1_000)
+        assertEquals(millis, time.millis())
+    }
+
+    @Test
     fun `the last answer counts, also when it is earlier`() {
         time.learn("http://127.0.0.1:9/".toHttpUrl(), date)
         nanos += 1_000_000_000L

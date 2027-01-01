@@ -42,15 +42,22 @@ class EnvironmentSessionTest {
     }
 
     @Test
-    fun `the cached rows are there before anything is asked, and the rows are asked for while the ticket is on its way`() {
+    fun `the cached rows are there before anything is asked, and rows that can resume are not asked for`() {
         val store = FakeStore()
         store.shell = CachedShell.decode("""{"snapshotSequence":40,"threads":[],"projects":[]}""", ShellOrigin(SessionRig.IDENTITY, 1_000_000))
         val rig = SessionRig(store = store).started()
         assertEquals(40, rig.session.sync.shell.cursor)
         rig.describe()
         assertEquals(Authorizing, rig.state)
-        assertEquals(40, rig.http.shellCalls.single().resumeFrom)
-        assertTrue(rig.link.sockets.isEmpty())
+        assertTrue(rig.http.shellCalls.isEmpty(), "the socket brings what is new")
+        rig.authorize()
+        rig.socket.events.opened()
+        assertEquals(40, rig.transport.shellRequests.single().afterSequence)
+
+        val first = SessionRig().started()
+        first.describe()
+        assertEquals(null, first.http.shellCalls.single().resumeFrom, "without rows they are asked for while the ticket is on its way")
+        assertTrue(first.link.sockets.isEmpty())
     }
 
     @Test

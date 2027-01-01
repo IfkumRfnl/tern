@@ -233,6 +233,9 @@ interface dev.terncode.sync.SocketEvents
     void closed()
     void opened()
 interface dev.terncode.sync.SocketTicket
+    void discard()
+class dev.terncode.sync.SocketTicket$DefaultImpls
+    static void discard(dev.terncode.sync.SocketTicket)
 interface dev.terncode.sync.StreamFailure
 class dev.terncode.sync.StreamFailure$Defect
     boolean equals(java.lang.Object)

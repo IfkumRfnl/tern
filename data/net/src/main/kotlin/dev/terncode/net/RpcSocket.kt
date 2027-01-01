@@ -36,7 +36,7 @@ import okio.ByteString
  * was not answered is told to nobody but the session. Frames are taken apart on OkHttp's reader thread, values are read on
  * the decode pool, and everything is delivered on the sync thread in the order of the wire.
  */
-internal class RpcSocket(private val pool: Executor, private val sync: Executor, private val events: SocketEvents, private val maxMessage: Int = MAX_MESSAGE, private val isBeside: () -> Boolean = { false }, private val taken: (String) -> Unit = {}) :
+internal class RpcSocket(private val pool: Executor, private val sync: Executor, private var events: SocketEvents?, private val maxMessage: Int = MAX_MESSAGE, private val isBeside: () -> Boolean = { false }, private val said: (Upgrade) -> Unit = {}, private val taken: (String) -> Unit = {}) :
     WebSocketListener(), LinkSocket {
     private class Call(val reply: ((ServerFrame.Exit) -> Unit)?, val stream: Stream?)
 
@@ -65,6 +65,10 @@ internal class RpcSocket(private val pool: Executor, private val sync: Executor,
     @Volatile
     private var isOver = false
 
+    /** What happened while nobody listened. On the sync thread. */
+    private var isOpen = false
+    private var isLost = false
+
     @Volatile
     override var frames = 0L
         private set
@@ -76,9 +80,17 @@ internal class RpcSocket(private val pool: Executor, private val sync: Executor,
 
     override val isBesideFile get() = isBeside()
 
-    fun open(client: OkHttpClient, url: HttpUrl): RpcSocket {
-        socket = client.newWebSocket(Request.Builder().url(url).build(), this)
+    fun open(client: OkHttpClient, url: HttpUrl): RpcSocket = open(client, Request.Builder().url(url).build())
+
+    fun open(client: OkHttpClient, request: Request): RpcSocket {
+        socket = client.newWebSocket(request, this)
         return this
+    }
+
+    /** For one that was opened before anybody listened ([OpenTicket]). On the sync thread; what was missed is told after this call. */
+    fun listen(to: SocketEvents) {
+        events = to
+        if (isLost) post { to.closed() } else if (isOpen) onSync { to.opened() }
     }
 
     // Out
@@ -187,7 +199,11 @@ internal class RpcSocket(private val pool: Executor, private val sync: Executor,
         NetTimes.note { "socket open ${(System.nanoTime() - opened) / 1_000_000}" }
         SocketThreads.reads { lost(webSocket) }
         CountingSockets.watch { received += it }
-        onSync { events.opened() }
+        onSync {
+            isOpen = true
+            events?.opened()
+        }
+        said(Upgrade(response.code, response.header("date")))
     }
 
     override fun onMessage(webSocket: WebSocket, text: String) {
@@ -252,7 +268,10 @@ internal class RpcSocket(private val pool: Executor, private val sync: Executor,
 
     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost(webSocket)
 
-    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = lost(webSocket)
+    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+        lost(webSocket)
+        said(Upgrade(response?.code, response?.header("date")))
+    }
 
     private fun lost(webSocket: WebSocket) {
         if (isOver) return
@@ -260,14 +279,17 @@ internal class RpcSocket(private val pool: Executor, private val sync: Executor,
         onSync {
             if (isOver) return@onSync
             isOver = true
+            isLost = true
             forget()
-            events.closed()
+            events?.closed()
         }
     }
 
-    private fun onSync(task: () -> Unit) {
+    private fun onSync(task: () -> Unit) = post { if (!isOver) task() }
+
+    private fun post(task: () -> Unit) {
         try {
-            sync.execute { if (!isOver) task() }
+            sync.execute(task)
         } catch (_: RejectedExecutionException) {
             // The machine's thread has ended: nobody listens.
         }

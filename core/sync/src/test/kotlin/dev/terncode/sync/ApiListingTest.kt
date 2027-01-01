@@ -41,7 +41,7 @@ class ApiListingTest {
     private companion object {
         val INTERNAL = setOf("ChangeLog", "BodyRestore", "BoundedSnapshot", "LocaleOrder", "Timeline", "HistoryMerge", "ThreadCore", "ThreadSaver", "HistoryLoader", "PendingWork", "PullRequestLinks", "TurnItemVisibility", "LookUp", "ThreadKnowledge", "TooMuchHeld", "ThreadInterest", "ThreadReach", "ThreadSearch", "Waiting", "PageBudget", "HistoryBudget")
             .map { "dev.terncode.sync.thread.$it" }.toSet() + setOf("dev.terncode.sync.shell.ShellReducer", "dev.terncode.sync.shell.ShellCore", "dev.terncode.sync.outbox.OutboxEntry", "dev.terncode.sync.RetryKt", "dev.terncode.sync.RawValuesKt", "dev.terncode.sync.LeftThreads", "dev.terncode.sync.LoggedProblems") +
-            setOf("TextsKt", "Elapsed", "Marked", "RouteRace", "Pulse").map { "dev.terncode.sync.$it" } +
+            setOf("TextsKt", "Elapsed", "Marked", "RouteRace", "Replacement", "EnvironmentSessionPartsKt", "Pulse").map { "dev.terncode.sync.$it" } +
             setOf("OutboxBook", "OutboxLane", "OutboxEnds", "OutboxPump", "OutboxRows", "Moment", "OutboxEntryKt").map { "dev.terncode.sync.outbox.$it" }
     }
 }

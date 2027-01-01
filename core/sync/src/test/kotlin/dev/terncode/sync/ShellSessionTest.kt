@@ -139,7 +139,7 @@ class ShellSessionTest {
     }
 
     @Test
-    fun `an early request that hangs holds resumable rows up for three seconds only`() {
+    fun `an early request that hangs does not hold up rows that turn out to resume`() {
         cache(at = clock.now - 1000)
         val web = object : FakeHttp() {
             var answer: ((ShellLoad) -> Unit)? = null
@@ -150,11 +150,12 @@ class ShellSessionTest {
             }
         }
         val session = ShellSession(SyncPorts(transport, web, store, clock)) { _, _ -> }
-        session.open()
         session.prepared(identity)
+        // The cache was slower than the machine.
+        session.open()
         session.connected(identity)
         assertTrue(transport.shellRequests.isEmpty())
-        clock.advance(3_000)
+        clock.advance(30)
         assertEquals(50L, request.afterSequence)
         web.answer!!(load(90, 9))
         assertEquals(3, session.state.data!!.threads.size, "a late answer applies nothing")

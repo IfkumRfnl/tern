@@ -255,16 +255,53 @@ class EnvironmentSessionLossTest {
         slow.session.foreground()
         slow.clock.advance(150)
         alive.frames++
-        slow.authorize()
+        val late = FakeLink.Ticket()
+        slow.link.authorized.last().done(LinkAnswer.Given(late))
         assertFalse(alive.isClosed, "the old socket answered first")
+        assertTrue(late.isDiscarded || slow.link.authorized.last().isCancelled)
         assertEquals(1, slow.link.sockets.size)
         slow.clock.advance(5_000)
         assertEquals(Ready, slow.state)
 
-        val change = up()
-        change.session.networkChanged()
-        change.clock.advance(1_000)
-        assertEquals(1, change.link.authorized.size, "only a resume is replaced early")
+    }
+
+    /** T3 #70499 (connection/supervisor.ts at ededc82fb3). */
+    @Test
+    fun `on another network a new socket is looked for at once, and again while the old one is silent`() {
+        val far = SessionRig(listOf(SessionRig.PUBLIC)).started().apply { ready() }
+        val dead = far.socket
+        val before = far.link.authorized.size
+        far.session.networkChanged()
+        assertEquals(before + 1, far.link.authorized.size)
+        far.link.authorized.last().done(LinkAnswer.Failed(SessionProblem.Unreachable))
+        far.clock.advance(249)
+        assertEquals(before + 1, far.link.authorized.size)
+        far.clock.advance(1)
+        assertEquals(before + 2, far.link.authorized.size, "the network was not ready yet")
+        far.authorize()
+        assertTrue(dead.isClosed)
+        assertFalse(far.link.authorized.last().isCancelled, "the socket it gave would close with it")
+        far.socket.events.opened()
+        far.configure()
+        assertEquals(Ready, far.state)
+    }
+
+    @Test
+    fun `out of the house the route with a name is gone in by at once, and a nearby address says who it is before it gets a token`() {
+        val rig = SessionRig(listOf(SessionRig.LAN, SessionRig.PUBLIC)).started()
+        rig.describe(at = 0)
+        rig.link.authorized.last { it.route == SessionRig.LAN }.done(LinkAnswer.Given(FakeLink.Ticket()))
+        rig.socket.events.opened()
+        rig.configure()
+        val asked = rig.link.described.size
+        val entered = rig.link.authorized.size
+        rig.session.networkChanged()
+        assertEquals(listOf(SessionRig.LAN), rig.link.described.drop(asked).map { it.route })
+        assertEquals(listOf(SessionRig.PUBLIC), rig.link.authorized.drop(entered).map { it.route })
+        rig.describe("another machine")
+        assertEquals(entered + 1, rig.link.authorized.size, "a stranger at the same address gets nothing")
+        rig.authorize()
+        assertEquals(SessionRig.PUBLIC, rig.socket.route)
     }
 
     @Test

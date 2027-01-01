@@ -69,6 +69,7 @@ class NetLink internal constructor(
     private val requests = TokenRequests(engine, DpopProofs(key, engine.clock))
     private val auth = EnvironmentAuth(environmentId, engine, requests, shelf)
     private val machine = MachineHttp(engine)
+    private val door = HeaderDoor(environmentId, engine, requests) { said -> RpcSocket(engine.decode, sync, null, isBeside = { transfers.isNotEmpty() }, said = said) }
     private var base: HttpUrl? = null
 
     /** Of the route in use. */
@@ -151,10 +152,11 @@ class NetLink internal constructor(
 
     override fun authorize(route: Route, done: (LinkAnswer<SocketTicket>) -> Unit): Cancellable {
         val way = authOf(route)
-        return ask(done) { way.ticket(baseOf(route), it) }
+        return ask(done) { door.enter(way, baseOf(route), it) }
     }
 
     override fun open(route: Route, ticket: SocketTicket, events: SocketEvents): LinkSocket {
+        if (ticket is OpenTicket) return ticket.adopt(events).also { socket = it }
         val url = (ticket as TicketUrl).url
         return RpcSocket(engine.decode, sync, events, isBeside = { transfers.isNotEmpty() }).open(engine.socketClient(url), url).also { socket = it }
     }

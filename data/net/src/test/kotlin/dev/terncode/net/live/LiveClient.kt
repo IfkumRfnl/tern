@@ -58,7 +58,9 @@ object Sandbox {
 
     /** A one-time code; it is not printed. */
     fun pairingCode(): Secret {
-        val process = ProcessBuilder("pwsh", "-NoProfile", "-File", File(root, "tools/sandbox/sandbox.ps1").path, "pair").redirectError(ProcessBuilder.Redirect.DISCARD)
+        // tern.sandbox.pair: the script that makes a code, where the isolated server is not one of sandbox.ps1.
+        val made = System.getProperty("tern.sandbox.pair")?.let { listOf("bash", it) } ?: listOf("pwsh", "-NoProfile", "-File", File(root, "tools/sandbox/sandbox.ps1").path, "pair")
+        val process = ProcessBuilder(made).redirectError(ProcessBuilder.Redirect.DISCARD)
         process.environment().keys.removeIf { it.startsWith("T3CODE_") || it.startsWith("CLAUDE") }
         val running = process.start()
         val code = running.inputReader().readText().trim().lines().last()
@@ -72,7 +74,7 @@ object Sandbox {
 }
 
 /** The whole client of one machine as an app would put it together, in [directory], which survives it. */
-class LiveClient(private val directory: File, private val port: Int = Sandbox.PORT, private val isMarked: Boolean = false) : AutoCloseable, EnvironmentSession.Listener {
+class LiveClient(private val directory: File, private val port: Int = Sandbox.PORT, private val isMarked: Boolean = false, private val addresses: List<String> = listOf("http://127.0.0.1:$port/")) : AutoCloseable, EnvironmentSession.Listener {
     val engine = NetEngine(ClientIdentity("TernCode/0.0.1 (JVM test; unofficial third-party client)", "Tern Code test (unofficial)", "tern-0.0.1"))
     val sync = SyncThread({ Thread(it, "tern-sync").apply { isDaemon = true } })
     private val files = JvmStoreFiles(directory)
@@ -105,7 +107,7 @@ class LiveClient(private val directory: File, private val port: Int = Sandbox.PO
         val ports = SessionPorts(link, SyncPorts(link, Paging(link.http), cache.environment(environmentId, sync), sync), Counting(user.outbox(environmentId)), { "$it-${UUID.randomUUID()}" }, Math::random,
             if (isMarked) user.connectMark(environmentId) else ConnectMark.None)
         on {
-            session = EnvironmentSession(environmentId, { listOf(KnownRoute(Sandbox.url(port).toString()).route) }, ports, { state, _ -> shell = state }, this)
+            session = EnvironmentSession(environmentId, { addresses.map { KnownRoute(it).route } }, ports, { state, _ -> shell = state }, this)
             if (start) session.start()
         }
         return this

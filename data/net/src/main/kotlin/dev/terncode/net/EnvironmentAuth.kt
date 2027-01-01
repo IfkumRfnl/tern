@@ -135,19 +135,19 @@ internal class TokenRequests(private val engine: NetEngine, private val proofs: 
 
     /** A ticket of a key-bound session needs the key too: the upgrade carries a proof over the ticket in its query. */
     fun socketUrl(base: HttpUrl, ticket: Secret): TicketUrl {
-        val socket = base.at("/ws")
-        val url = socket.newBuilder()
-            .addQueryParameter("wsTicket", ticket.reveal())
-            .addQueryParameter("dpop", proofs.create("GET", socket, ticket).reveal())
-            .addQueryParameter("clientSurface", "mobile")
-            .addQueryParameter("clientAppVersion", engine.identity.version)
-            .addQueryParameter("clientDeviceType", engine.identity.deviceType)
-            .addQueryParameter("clientOs", engine.identity.os)
-            .addQueryParameter("orchestrationProtocol", Flags.PROTOCOL)
-            .addQueryParameter("clientCapabilities", Flags.CAPABILITIES)
-            .addQueryParameter("frameParts", "1")
-        return TicketUrl(url.build())
+        val proof = proofs.create("GET", base.at("/ws"), ticket)
+        return TicketUrl(socketUrl(base).addQueryParameter("wsTicket", ticket.reveal()).addQueryParameter("dpop", proof.reveal()).build())
     }
+
+    /** Without a way in. */
+    fun socketUrl(base: HttpUrl): HttpUrl.Builder = base.at("/ws").newBuilder()
+        .addQueryParameter("clientSurface", "mobile")
+        .addQueryParameter("clientAppVersion", engine.identity.version)
+        .addQueryParameter("clientDeviceType", engine.identity.deviceType)
+        .addQueryParameter("clientOs", engine.identity.os)
+        .addQueryParameter("orchestrationProtocol", Flags.PROTOCOL)
+        .addQueryParameter("clientCapabilities", Flags.CAPABILITIES)
+        .addQueryParameter("frameParts", "1")
 
     /** One repeat, only when the proof's time was refused and the machine's clock is known now: nothing was done the first time. */
     private fun proven(step: String, cancelling: Cancelling?, socket: Boolean = false, request: () -> Request): HttpAnswer {
