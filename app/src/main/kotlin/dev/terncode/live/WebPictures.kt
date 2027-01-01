@@ -72,7 +72,7 @@ internal class WebPictures(
 
     private fun trim() {
         var bytes = 0L
-        for (file in folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }) {
+        for (file in newestFirst(folder.listFiles().orEmpty().asSequence())) {
             bytes += file.length()
             if (bytes > MOST_DISK) file.delete()
         }

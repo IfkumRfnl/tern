@@ -113,7 +113,7 @@ internal class FileDesk(private val folder: File, private val calls: (String) ->
 
     private fun trim(keep: File) {
         var bytes = 0L
-        for (file in folder.walk().filter { it.isFile }.sortedByDescending { it.lastModified() }.toList()) {
+        for (file in newestFirst(folder.walk().filter { it.isFile })) {
             bytes += file.length()
             if (bytes > MOST_DISK && file != keep) file.delete()
         }

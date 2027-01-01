@@ -206,9 +206,8 @@ internal class PictureDesk(private val ports: PicturePorts) {
 
     /** The oldest go. */
     private fun trim() {
-        val all = ports.folder.walk().filter { it.isFile }.sortedByDescending { it.lastModified() }.toList()
         var bytes = 0L
-        for (file in all) {
+        for (file in newestFirst(ports.folder.walk().filter { it.isFile })) {
             bytes += file.length()
             if (bytes > MOST_DISK) file.delete()
         }

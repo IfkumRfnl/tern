@@ -51,7 +51,9 @@ class PullCopies(private val dir: File, private val keep: Int = KEEP, private va
                 file.delete()
                 if (!next.renameTo(file)) throw IOException("rename")
             }
-            dir.listFiles { f -> f.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }?.drop(keep)?.forEach { it.delete() }
+            // Each date is read once: another object for the same folder may write meanwhile, and a sort throws when dates change under it.
+            val dated = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().map { it to it.lastModified() }
+            dated.sortedByDescending { it.second }.drop(keep).forEach { it.first.delete() }
         } catch (_: IOException) {
             // Only a copy: the page works without it.
         }

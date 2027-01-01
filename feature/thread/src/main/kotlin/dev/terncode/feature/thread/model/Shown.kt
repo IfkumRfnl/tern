@@ -195,7 +195,8 @@ internal class Shown {
         for (o in outgoing) waiting["m:${o.id}"] = o
         val there = if (waiting.isEmpty()) emptySet() else list.entries.mapTo(HashSet()) { it.key }
         val isOvertaken = waiting.any { (key, o) -> key !in there && !waitsAbove(o) }
-        var inside: Set<String> = emptySet()
+        // The entries of open folds. Runs can overlap, so an entry may be behind two of them: it is in the list once.
+        val inside = HashSet<String>()
         for (e in list.entries) {
             if (e.key in inside || limited != null && repeatsLimit(e)) continue
             if (quiet != null && e.kind == EntryKind.Work && e.runId == quiet && e.steps.none { it.end.bad }) {
@@ -208,8 +209,7 @@ internal class Shown {
             }
             if (e.kind == EntryKind.Fold && e.key in openFolds && e.inner.isNotEmpty()) {
                 out += unfolded(e)
-                for (x in e.inner) out += shownOf(x)
-                inside = e.inner.mapTo(HashSet()) { it.key }
+                for (x in e.inner) if (inside.add(x.key)) out += shownOf(x)
                 continue
             }
             out += shownOf(if (isOvertaken) overtaken(e) else e)

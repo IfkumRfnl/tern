@@ -119,7 +119,7 @@ internal class VideoDesk(private val ports: VideoPorts) {
     /** The oldest go when there is more than [VideoPorts.most]; the one just fetched and those being fetched stay. */
     private fun trim(keep: File) {
         var bytes = 0L
-        for (file in ports.folder.walk().filter { it.isFile && !it.name.endsWith(PART) }.sortedByDescending { it.lastModified() }.toList()) {
+        for (file in newestFirst(ports.folder.walk().filter { it.isFile && !it.name.endsWith(PART) })) {
             bytes += file.length()
             if (bytes > ports.most && file != keep) file.delete()
         }

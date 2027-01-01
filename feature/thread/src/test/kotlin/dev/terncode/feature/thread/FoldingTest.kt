@@ -70,6 +70,25 @@ class FoldingTest {
     }
 
     @Test
+    fun `what two runs at once did is in the list once, with the folds of both open`() {
+        // The list ends the app when two items have one key.
+        val other = "runId" to "run-2"
+        fun reply(id: String, text: String) = Make.row(Make.item("assistant_message", id, "messageId" to "msg-$id", "text" to text, other))
+        val rows = listOf(
+            Make.user("1", "Go"), Make.agent("2", "Looking first."), reply("4", "Me too."),
+            Make.command("5", "ls"), Make.command("6", "cat a", other), Make.agent("7", "All done."), reply("8", "Done too."),
+        )
+        val list = timeline(folds = true).apply(TestView(rows, runs = listOf(over(), Make.run("run-2", "completed", "ordinal" to 2, "completedAt" to "2026-06-20T10:01:46.000Z"))), all).list
+        val folds = list.entries.filter { it.kind == EntryKind.Fold }
+        assertTrue(folds[0].inner.any { it in folds[1].inner }, "they overlap")
+        val shown = Shown()
+        folds.forEach { shown.toggleFold(it.key) }
+        val keys = shown.of(list).entries.map { it.key }
+        assertEquals(keys.distinct(), keys)
+        assertTrue(keys.containsAll(folds.flatMap { f -> f.inner.map { it.key } }), "and nothing is left out")
+    }
+
+    @Test
     fun `a run with nothing but its reply has no fold`() {
         assertEquals(listOf(EntryKind.User, EntryKind.Prose), kinds(TestView(listOf(Make.user("1", "Hi"), Make.agent("2", "Hello")), runs = listOf(over()))))
     }
