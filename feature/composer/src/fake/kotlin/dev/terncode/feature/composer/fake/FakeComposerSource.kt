@@ -85,7 +85,7 @@ class FakeComposerSource(
             is ComposerAction.KeepSecret -> action.done(SecretKept(null, "Could not save the secret. Try again."))
             is ComposerAction.ReturnFiles, is ComposerAction.EditQueued -> Unit
             is ComposerAction.KeepAnswers -> change { it.copy(thread = it.thread.copy(answers = if (action.answers.isEmpty()) it.thread.answers - action.requestId else it.thread.answers + (action.requestId to action.answers))) }
-            ComposerAction.FreshSession, ComposerAction.KeepSession, ComposerAction.OpenParent, is ComposerAction.Attach -> Unit
+            ComposerAction.FreshSession, ComposerAction.KeepSession, ComposerAction.BeCaptain, ComposerAction.StayOrdinary, ComposerAction.OpenParent, is ComposerAction.Attach -> Unit
         }
     }
 

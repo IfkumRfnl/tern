@@ -179,6 +179,9 @@ class SystemNoticeItem : TurnItem() {
     @Required var message: String = ""; internal set
     var level: String? = null; internal set
     var mcpSignIn: RawJson? = null; internal set
+
+    /** On a captain's marker: the thread it took over or gave back. */
+    var captainThread: RawJson? = null; internal set
 }
 
 @Serializable @SerialName("error")

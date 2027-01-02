@@ -14,20 +14,28 @@ import dev.terncode.feature.thread.model.AskingChild
 import dev.terncode.feature.thread.model.BackgroundList
 import dev.terncode.feature.thread.model.BarInputs
 import dev.terncode.feature.thread.model.Bars
+import dev.terncode.feature.thread.model.CaptainBar
+import dev.terncode.feature.thread.model.CaptainChat
 import dev.terncode.feature.thread.model.ChildInputs
 import dev.terncode.feature.thread.model.Goal
 import dev.terncode.feature.thread.model.GoalOrder
+import dev.terncode.feature.thread.model.Goals
 import dev.terncode.feature.thread.model.Lifecycle
 import dev.terncode.feature.thread.model.LineOrder
-import dev.terncode.feature.thread.model.Goals
+import dev.terncode.feature.thread.model.StatusLine
 import dev.terncode.feature.thread.model.ThreadBars
 import dev.terncode.feature.thread.model.TurnAgents
 import dev.terncode.feature.thread.model.WatchedPull
+import dev.terncode.feature.thread.model.millis
+import dev.terncode.protocol.model.CaptainCounts
+import dev.terncode.protocol.model.Captains
 import dev.terncode.protocol.model.Subagent
 import dev.terncode.sync.shell.ShellChange
 import dev.terncode.sync.shell.ShellState
 import dev.terncode.sync.thread.ThreadData
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -38,7 +46,7 @@ import kotlinx.serialization.json.put
  */
 internal class LiveBars(private val backend: Backend, private val key: ThreadKey, private val scope: CoroutineScope, private val changed: () -> Unit) : AutoCloseable {
     /** What the shell says of the thread. */
-    private data class Shelled(val goal: Goal? = null, val driver: String? = null, val asking: Boolean = false, val children: List<AskingChild> = emptyList(), val lines: LineInputs = LineInputs(), val watched: List<WatchedPull> = emptyList())
+    private data class Shelled(val goal: Goal? = null, val driver: String? = null, val asking: Boolean = false, val children: List<AskingChild> = emptyList(), val lines: LineInputs = LineInputs(), val watched: List<WatchedPull> = emptyList(), val counts: CaptainCounts? = null, val runBy: CaptainBar? = null)
 
     @Volatile
     private var shelled = Shelled()
@@ -74,6 +82,9 @@ internal class LiveBars(private val backend: Backend, private val key: ThreadKey
             if (isOver) return@on
             open += machine.watch(watcher)
             read(machine)
+            // What captains and their threads do is known over all machines together.
+            val watching = scope.launch { backend.inbox.captains.map { it.captains[key]?.work to it.above(key) }.distinctUntilChanged().collect { backend.on(key.environmentId, {}) { if (!isOver) read(it) } } }
+            open += AutoCloseable { watching.cancel() }
         }
     }
 
@@ -82,6 +93,7 @@ internal class LiveBars(private val backend: Backend, private val key: ThreadKey
         val threads = machine.shell.data?.threads
         val me = threads?.firstOrNull { it.id == key.threadId }
         val lined = me?.let(lines::read)
+        val fleet = backend.inbox.captains.value
         val next = if (threads == null || me == null || lined == null) Shelled() else Shelled(
             goal = me.goal?.let { raw -> runCatching { Goals.parse(raw.parse()) }.getOrNull() },
             driver = machine.catalog.driver(me.modelSelection.instanceId),
@@ -89,6 +101,8 @@ internal class LiveBars(private val backend: Backend, private val key: ThreadKey
             children = ChildInputs.of(threads, key.threadId),
             lines = lined,
             watched = if (lined.background.any { it.id.startsWith(WatchedPull.TASK) }) watchedPulls(me.pullRequests) else emptyList(),
+            counts = if (me.captain == null) null else fleet.captains[key]?.work?.counts ?: Captains.counts(me, emptyList()),
+            runBy = fleet.above(key)?.let { CaptainBar(it.environmentId, it.thread.id, it.thread.title.ifEmpty { "Captain" }, Captains.canLeave(me, it.thread.id)) },
         )
         if (next == shelled) return
         shelled = next
@@ -113,11 +127,21 @@ internal class LiveBars(private val backend: Backend, private val key: ThreadKey
         val s = shelled
         val busy = records?.runs?.let(TurnAgents::busy) ?: false
         stopRun = records?.runs?.let(BackgroundStop::runOf)
-        val bars = Bars.of(BarInputs(s.goal, s.driver, busy, stopping, s.asking, s.children, agents.first, agents.second, ThreadStatusWords.connection(backend, key.environmentId), ThreadStatusWords.extension(data)))
+        val bars = Bars.of(BarInputs(s.goal, s.driver, busy, stopping, s.asking, s.children, agents.first, agents.second, ThreadStatusWords.connection(backend, key.environmentId), ThreadStatusWords.extension(data), s.runBy))
         val merged = records?.let { Lifecycle.mergedBack(key.threadId, it.contextTransfers, it.runs) }
+        captainLine(data, s)?.let { mine ->
+            // Its threads are told of by the line and by their cards, not as helpers of the turn.
+            return bars.copy(child = null, isCaptain = true, lines = mine + listOfNotNull(merged) + lines.lines(s.lines).filter { it.order != LineOrder.StopBackground }, background = work(s, data))
+        }
         // The background line tells of the same agents once the turn is over.
         val working = if (s.lines.background.any { it.kind == "subagent" }) null else TurnAgents.line(agents.first)
         return bars.copy(lines = listOfNotNull(merged, working) + lines.lines(s.lines), background = work(s, data))
+    }
+
+    /** For a captain, what it or its threads do; empty when there is nothing to say. Null for any other thread. */
+    private fun captainLine(data: ThreadData?, s: Shelled): List<StatusLine>? {
+        val captain = data?.thread?.captain ?: return null
+        return listOfNotNull(CaptainChat.line(data.items, millis(captain.promotedAt) ?: 0, data.records.runs, s.counts ?: CaptainCounts()))
     }
 
     private fun work(s: Shelled, data: ThreadData?): BackgroundList {

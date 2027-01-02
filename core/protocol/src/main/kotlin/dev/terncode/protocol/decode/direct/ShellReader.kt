@@ -128,6 +128,7 @@ internal object ShellReader {
             Keys.STATUS -> status = r.enum(RunStatus.Codec)
             Keys.TAGS -> tags = r.list { r.string() }
             Keys.GROUP -> group = group(r)
+            Keys.CAPTAIN -> captain = captain(r)
             else -> return false
         }
         return true

@@ -19,7 +19,7 @@ internal fun toolPiece(item: DynamicToolItem): Piece? {
         (o?.get(APP) as? JsonObject)?.let { appOf(item.id, tool, it) }?.let { return Piece.Shown(item.id, item.runId, it) }
     }
     if (item.status != ItemStatus.Completed) return null
-    if (!tool.endsWith("html_render") && !tool.endsWith("send_to_user") && !tool.endsWith(SETS_WIDGET) && tool != "execute") return null
+    if (!tool.endsWith("html_render") && !tool.endsWith("send_to_user") && !tool.endsWith("message_user") && !tool.endsWith(SETS_WIDGET) && tool != "execute") return null
     val raw = item.output?.takeIf { it.text.length <= MOST } ?: return null
     val data = try {
         resultOf(raw.parse(), 0)

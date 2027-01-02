@@ -92,6 +92,7 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
             wanted = null
             wantedIn = null
             forgetChoices()
+            backend.captainDraft.arm(false)
         }
         aim()
     }
@@ -179,10 +180,12 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
                 val barred = ModelRules.refusal(catalog.whole, run.model.instanceId, projectId, run.model.model)
                 it.copy(catalog = ModelRules.forProject(own, catalog.whole, projectId), refused = SendRefusal.of(backend, environmentId, run, barred), modelRefused = barred != null)
             }.copy(accessDenied = AccessLimits.denied(backend, environmentId, run.model.instanceId, newFolder().orEmpty()) { change { } }),
-            suggest = Suggestions(listOf(ModelCommand) + newCommands(run.model.instanceId), newSkills(run.model.instanceId), hits),
-            thread = ThreadSide(draft = draft, discards = discards, attachments = backend.attachments[Drafts.NEW], machine = flow.value.machine?.let { "on ${it.name}" }.orEmpty(), given = backend.words.next(Drafts.NEW), context = backend.contexts.chips(ContextDesk.NEW).map { ContextChip(it.id, it.label) }),
+            suggest = Suggestions(listOf(ModelCommand) + listOfNotNull(CaptainOrders.Command.takeIf { captainsOn() }) + newCommands(run.model.instanceId), newSkills(run.model.instanceId), hits),
+            thread = ThreadSide(draft = draft, discards = discards, attachments = backend.attachments[Drafts.NEW], machine = flow.value.machine?.let { "on ${it.name}" }.orEmpty(), given = backend.words.next(Drafts.NEW), captain = captainsOn() && backend.captainDraft.isArmed, context = backend.contexts.chips(ContextDesk.NEW).map { ContextChip(it.id, it.label) }),
         )
     }
+
+    private fun captainsOn() = environmentId.isNotEmpty() && CaptainOrders.isOn(backend.calls(environmentId))
 
     override fun dispatch(action: NewThreadAction) {
         when (action) {
@@ -256,6 +259,18 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
         pull = null
     }
 
+    /** `/captain` alone starts nothing yet: what the captain is to do is still missing. True when that is all there was. */
+    fun armed(): Boolean {
+        if (!captainsOn() || CaptainOrders.promptOf(draft.text)?.isEmpty() != true || backend.attachments[Drafts.NEW].isNotEmpty()) return false
+        change {
+            backend.captainDraft.arm(true)
+            draft = Draft()
+            discards++
+        }
+        backend.drafts.save(Drafts.NEW, Draft())
+        return true
+    }
+
     /** From here on the project is the user's choice: it does not move by itself between the tap and the message. */
     override fun settle(): Boolean {
         val project = flow.value.project ?: return false
@@ -266,6 +281,15 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
 
     override fun launch(message: OutgoingMessage): ThreadRef {
         val project = checkNotNull(flow.value.project) { "no project" }
+        val isOn = CaptainOrders.isOn(backend.calls(project.environmentId))
+        val prompt = if (isOn) CaptainOrders.promptOf(message.text) else null
+        val isCaptain = isOn && (prompt != null || backend.captainDraft.isArmed)
+        val thread = launch(project, if (prompt == null) message else message.copy(draft = message.draft.copy(text = prompt)), isCaptain)
+        change { backend.captainDraft.left(message.id, isCaptain) }
+        return thread
+    }
+
+    private fun launch(project: ProjectRef, message: OutgoingMessage, captain: Boolean): ThreadRef {
         val (named, context) = backend.contexts.takeFor(ContextDesk.NEW, message)
         val run = composing.value.run
         PromptHandoff.model = null
@@ -276,7 +300,7 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
         workspace(project)?.let { workspace ->
             val files = backend.attachments.take(Drafts.NEW, message.id, message.attachments, key.environmentId, waits = true)
             val sent = named.copy(attachments = files)
-            val payload = Payloads.launch("command-${UUID.randomUUID()}", key.threadId, project.projectId, title, run, DEFAULT_INTERACTION_MODE, workspace.second, sent, context)
+            val payload = Payloads.launch("command-${UUID.randomUUID()}", key.threadId, project.projectId, title, run, DEFAULT_INTERACTION_MODE, workspace.second, sent, context, captain)
             val pr = pull?.takeIf { it.project == project && flow.value.worktree }?.url
             backend.sends(key).launchOnline(payload, workspace.first, backend.projectPath(project.environmentId, project.projectId), sent, pr)
             change {
@@ -285,7 +309,7 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
             }
             return ThreadRef(key.environmentId, key.threadId)
         }
-        val create = Payloads.createThread(key.threadId, project.projectId, title, run.model, run.access, DEFAULT_INTERACTION_MODE)
+        val create = Payloads.createThread(key.threadId, project.projectId, title, run.model, run.access, DEFAULT_INTERACTION_MODE, captain)
         val files = backend.attachments.take(Drafts.NEW, message.id, message.attachments, key.environmentId, waits = true)
         backend.sends(key).launch(create, named.copy(attachments = files), context = context)
         change { wantedIn = null }
@@ -328,7 +352,12 @@ internal class LiveNewThread(private val backend: Backend, private val addProjec
                     change { draft = action.draft }
                     backend.drafts.save(Drafts.NEW, action.draft)
                 }
-                is ComposerAction.Took -> backend.drafts.whenWritten(Drafts.NEW) { backend.words.drop(action.id) }
+                is ComposerAction.Took -> {
+                    change { backend.captainDraft.back(action.id) }
+                    backend.drafts.whenWritten(Drafts.NEW) { backend.words.drop(action.id) }
+                }
+                ComposerAction.BeCaptain -> change { backend.captainDraft.arm(true) }
+                ComposerAction.StayOrdinary -> change { backend.captainDraft.arm(false) }
                 is ComposerAction.FindMentions -> mentions.find(action.query, flow.value.project?.let { MentionPlace(it.environmentId, backend.projectPath(it.environmentId, it.projectId), projectId = it.projectId) }, action.pulls)
                 is ComposerAction.Attach -> mentions.attach(action, ContextDesk.NEW)
                 is ComposerAction.RemoveAttachment -> backend.attachments.remove(action.id)

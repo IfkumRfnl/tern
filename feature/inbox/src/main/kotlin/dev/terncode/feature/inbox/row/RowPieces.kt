@@ -23,7 +23,7 @@ internal data class MachineMark(val name: String, val kind: MachineKind)
 
 /** Something drawn in a row: [line] after its picture, if it has one, in the box at [x], [y] of [height]. */
 internal class Piece(val kind: Kind, val x: Float, val y: Float, val width: Float, val height: Float, val line: Line? = null, val more: Line? = null, val asked: AskedLine? = null) {
-    enum class Kind { ProjectIcon, Title, ProjectName, Machine, Branch, Pull, Issues, Agents, Subagents, End, Pin, Queued, Asked }
+    enum class Kind { ProjectIcon, Captain, Title, ProjectName, Machine, Branch, Pull, Issues, Agents, Subagents, End, Pin, Queued, Asked }
 }
 
 /** The finished texts of one row, and its height. Independent of the theme. */
@@ -76,8 +76,8 @@ private class CardShaper(private val s: RowStyle, private val row: InboxRow, pri
     private val layout = if (diff == null) s.layout else RowLayout.grouped(diff, s.layout)
     private val pieces = ArrayList<Piece>(10)
 
-    /** Tern's: what a request asks stands where T3 has a failed run's error, on the line under the title. */
-    private val asks = row.request != null || row.line.kind == LineKind.Failed
+    /** Tern's: what a request asks, and where a captain's work stands, where T3 has a failed run's error, on the line under the title. */
+    private val asks = row.request != null || row.line.kind == LineKind.Failed || row.marks.captain?.hasLine == true
     private val askedLine = if (asks) (if (layout.title == RowLineAt.Bottom) RowLineAt.Middle else RowLineAt.Bottom) else null
     private val lines = layout.resolve(askedLine, ::has)
     private val hasIcon = layout[layout.title].takeWhile { it.item != RowItem.Title }.any { it.item == RowItem.ProjectIcon }
@@ -256,6 +256,13 @@ private class CardShaper(private val s: RowStyle, private val row: InboxRow, pri
         for (t in badges.reversed()) {
             val w = natural(t)
             place(t, end - w, y, w, lineH)
+            end -= w + s.markGap
+        }
+        // How many threads of a captain work, beside its own words.
+        row.marks.captain?.working?.takeIf { it > 0 }?.let { working ->
+            val number = s.inks.pull.line(working.toString())
+            val w = s.pullIcon + s.pullGap + number.width
+            pieces += Piece(Piece.Kind.Captain, end - w, y, w, lineH, number)
             end -= w + s.markGap
         }
         val room = (end - left).coerceAtLeast(0f)

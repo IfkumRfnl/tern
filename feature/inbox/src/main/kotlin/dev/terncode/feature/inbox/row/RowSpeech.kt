@@ -12,6 +12,7 @@ internal fun speak(row: InboxRow, machine: String?, now: Long): String = buildLi
     add(row.title)
     if (row.unreadShown) add("unread")
     if (row.place.pinned) add("pinned")
+    if (row.marks.captain != null) add("captain")
     add(spokenLine(row))
     add(spokenTime(row, now))
     // The line may have said it.
@@ -19,6 +20,7 @@ internal fun speak(row: InboxRow, machine: String?, now: Long): String = buildLi
     add(listOf(project, machine?.let { "on $it" }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" "))
     row.marks.pull?.let { add("pull request ${it.number}, ${pullWord(it.state)}") }
     row.marks.issue?.let { add("issue $it") }
+    row.marks.captain?.working?.takeIf { it > 0 }?.let { add(if (it == 1) "1 thread working" else "$it threads working") }
     if (row.marks.subagents > 0) add(if (row.marks.subagents == 1) "1 subagent working" else "${row.marks.subagents} subagents working")
     if (row.marks.queued) add("messages queued to send")
 }.filter { it.isNotEmpty() }.joinToString(". ")

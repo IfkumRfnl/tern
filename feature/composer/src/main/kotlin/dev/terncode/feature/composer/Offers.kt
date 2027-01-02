@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -74,9 +75,9 @@ private fun OfferRow(theme: Theme, s: Suggestion, best: Boolean, run: RunControl
         Alignment.CenterVertically,
     ) {
         Box(Modifier.width(36.dp), Alignment.Center) { Icon(s.icon(run), theme.text.secondary, size = 18.dp) }
-        Text(s.label, Type.bodyM, theme.text.primary, Modifier.weight(7f, fill = false), maxLines = 1)
+        Text(s.label, Type.bodyM, theme.text.primary, Modifier.widthIn(max = 230.dp), maxLines = 1)
         // Tertiary text does not stand on the accent tint (NOTES.md).
-        Text(s.about, Type.labelM, if (best) theme.text.secondary else theme.text.tertiary, Modifier.weight(3f), maxLines = 1)
+        Text(s.about, Type.labelM, if (best) theme.text.secondary else theme.text.tertiary, Modifier.weight(1f), maxLines = 1)
     }
 }
 

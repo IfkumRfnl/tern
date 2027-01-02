@@ -23,6 +23,7 @@ import dev.terncode.design.page.Choice
 import dev.terncode.design.page.choose
 import dev.terncode.design.tokens.Theme
 import dev.terncode.design.traceSection
+import dev.terncode.feature.cards.CaptainPicks
 import dev.terncode.feature.composer.Dictation
 import dev.terncode.feature.composer.SoundAsked
 import dev.terncode.feature.composer.model.ModelKey
@@ -54,8 +55,10 @@ import dev.terncode.nav.LoadLedger
 import dev.terncode.store.LaunchScreen
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -103,6 +106,13 @@ class AppModel internal constructor(source: InboxSource, internal val phone: Pho
     fun soundMessages(context: Context, environmentId: String, draftKey: String, model: ModelKey): SoundAsked? {
         val desk = dictation(context) as? VoiceDesk ?: return null
         return SoundMessages.of(phone?.backend ?: return null, desk, environmentId, draftKey, model) { stack.push(Destination.At(FeatureKey.Settings, "Voice")) }
+    }
+
+    /** Which request of each captain is in front: the chat and the page of its threads share it. */
+    internal val captainPicks = CaptainPicks()
+
+    init {
+        phone?.backend?.let { b -> b.makeCaptain = { key -> withContext(Dispatchers.Main) { CaptainDesk(this@AppModel, b).makeNow(key) } } }
     }
 
     /** The project the next page of settings is about; taken by it. */

@@ -10,6 +10,7 @@ import dev.terncode.feature.inbox.model.LinkPhase
 import dev.terncode.feature.inbox.model.RowStatus
 import dev.terncode.feature.inbox.model.RowStatusKind
 import dev.terncode.feature.inbox.model.ThreadFacts
+import dev.terncode.protocol.model.Captains
 import dev.terncode.protocol.model.RunStatus
 import dev.terncode.protocol.model.ShellThread
 import kotlinx.serialization.json.JsonObject
@@ -18,7 +19,9 @@ import kotlinx.serialization.json.JsonPrimitive
 /** T3's statuses of a thread in a list. */
 internal enum class ListStatus { Connecting, Reconnecting, Offline, Approval, Input, Request, Preparing, Working, Waiting, Failed, Limited, Ready }
 
-/** What a row knows of its machine: [link], and [remoteWorking], a task it delegated works on a linked machine. */
+/**
+ * What a row knows of its machine: [link], and [remoteWorking], a task it delegated works on a linked machine.
+ */
 data class RowLink(val link: LinkPhase = LinkPhase.Connected, val remoteWorking: Boolean = false) {
     companion object {
         val CONNECTED = RowLink()
@@ -26,9 +29,14 @@ data class RowLink(val link: LinkPhase = LinkPhase.Connected, val remoteWorking:
 }
 
 internal object RowStatuses {
-    /** What the row shows in place of its time; null for its time, or for Done, which the row's unread mark makes ([InboxRow.shown]). */
-    fun of(t: ShellThread, facts: ThreadFacts, link: RowLink = RowLink.CONNECTED, childAsks: ChildAsks = ChildAsks.Nothing): RowStatus? {
-        val status = rowStatus(t, facts, link)
+    /**
+     * What the row shows in place of its time; null for its time, or for Done, which the row's unread mark makes ([InboxRow.shown]).
+     * [captainSince]: threads of this captain work since then, 0 when that is not known; null: none does.
+     */
+    fun of(t: ShellThread, facts: ThreadFacts, link: RowLink = RowLink.CONNECTED, childAsks: ChildAsks = ChildAsks.Nothing, captainSince: Long? = null): RowStatus? {
+        val own = rowStatus(t, facts, link)
+        // T3 `captainRowStatus`: between its turns a captain works through its threads.
+        val status = if (captainSince != null && link.link == LinkPhase.Connected && (own == ListStatus.Waiting || own == ListStatus.Ready)) ListStatus.Working else own
         val kind = when (status) {
             ListStatus.Connecting -> RowStatusKind.Connecting
             ListStatus.Reconnecting -> RowStatusKind.Reconnecting
@@ -44,7 +52,7 @@ internal object RowStatuses {
             ListStatus.Ready -> return null
         }
         val since = when (status) {
-            ListStatus.Preparing, ListStatus.Working -> workingStartedAt(t)
+            ListStatus.Preparing, ListStatus.Working -> listOfNotNull(workingStartedAt(t).takeIf { own == status }, captainSince).filter { it > 0 }.minOrNull() ?: 0
             ListStatus.Waiting -> ShellRows.millis(t.latestRunCompletedAt)
             else -> 0
         }
@@ -118,11 +126,25 @@ internal object RowStatuses {
         }
     }
 
+    /** T3 `isChildRunLive`. */
+    fun isLive(t: ShellThread): Boolean = ShellRows.statusOf(t) in ACTIVE
+
     /** T3: its own run, background wait or failure outranks work it delegated elsewhere. */
     fun ownsState(t: ShellThread): Boolean = ShellRows.statusOf(t).let { it in ACTIVE || it == RunStatus.Idle || it == RunStatus.Failed }
 
     /** T3 `delegatedChildIsWorking`. */
     fun delegatedIsWorking(t: ShellThread): Boolean = ShellRows.statusOf(t) in ACTIVE && !t.blockedOnThreadWait
+
+    /** T3 `captainWork`: since when the threads [of] a captain work, as the user's request of its last turn has it. Null: none does. */
+    fun captainSince(captain: ShellThread, of: List<ShellThread>): Long? {
+        val at = of.filter { ShellRows.statusOf(it) in ACTIVE && !it.blockedOnThreadWait && !Captains.asksUser(it) }
+        if (at.isEmpty()) return null
+        val since = at.map(::workingStartedAt).filter { it > 0 }.minOrNull() ?: return 0
+        // Work that began after the captain's last turn is not from that request.
+        val ended = ShellRows.millis(captain.latestRunCompletedAt)
+        val asked = ShellRows.millis(captain.latestUserMessageAt)
+        return if (asked > 0 && ended >= since) minOf(asked, since) else since
+    }
 
     private fun isGoalActive(t: ShellThread): Boolean =
         (runCatching { t.goal?.parse() }.getOrNull() as? JsonObject)?.get("status") == JsonPrimitive("active")

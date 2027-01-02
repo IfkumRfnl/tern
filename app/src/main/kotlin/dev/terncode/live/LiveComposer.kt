@@ -196,6 +196,11 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
 
     private val isSideChat: Boolean get() = data?.thread?.lineage?.sideChat == true
 
+    /** `/captain` with words: the thread becomes a captain first, and they are what it is asked. */
+    private fun sendOrPromote(message: OutgoingMessage) {
+        if (CaptainOrders.promptOf(message.text) != null && LocalCommands.captainOffered(backend, key)) LocalCommands.promote(backend, key, message, ::send) else send(message)
+    }
+
     /** The question of `/side` or `/btw`, or null for any other message. */
     private fun sideQuestion(text: String): String? = SIDE.find(text)?.let { trimMessageText(text.substring(it.range.last + 1)) }
 
@@ -247,7 +252,7 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
         return ComposerState(
             id, false, run, defaults, models(run, switching, row?.project?.id),
             RunActivity(thread.isRunning, thread.canSteer, followUp = if (backend.prefs.prefs.value.steers) FollowUp.Steer else FollowUp.Queue),
-            Suggestions(listOf(ModelCommand) + (if (isSideChat) emptyList() else SideCommands) + ownCommands(secrets != null) + LocalCommands.commands(commandsOf(run.model.instanceId).filterNot { it.name.equals(ForkCommand.name, ignoreCase = true) }, freshOffered()), skillsOf(run.model.instanceId), hits),
+            Suggestions(listOf(ModelCommand) + (if (isSideChat) emptyList() else SideCommands) + listOfNotNull(CaptainOrders.Command.takeIf { LocalCommands.captainOffered(backend, key) }) + ownCommands(secrets != null) + LocalCommands.commands(commandsOf(run.model.instanceId).filterNot { it.name.equals(ForkCommand.name, ignoreCase = true) }, freshOffered()), skillsOf(run.model.instanceId), hits),
             ThreadSide(
                 request(), outgoing, draft, backend.attachments[draftKey],
                 listOf(row?.project?.name.orEmpty(), machine).filter { it.isNotEmpty() }.joinToString(" on ").let { if (it.isEmpty()) "" else "in $it" }, thread.interactionMode,
@@ -325,7 +330,9 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
 
     /** The first that asks for something; one whose answer is on its way only while there is no other. */
     private fun request(): PendingRequest? {
-        val all = thread.requests.filterNot { isWordless(it) && it.id !in shownWordless }.map(::withAnswer).filter { it.answered != AnswerState.Sent }
+        // What a captain asked without waiting has its card among the requests of its threads (T3 `composerQuestions`).
+        val isCaptain = data?.thread?.captain != null
+        val all = thread.requests.filterNot { isWordless(it) && it.id !in shownWordless || isCaptain && it is QuestionsRequest && it.offer.dismissible }.map(::withAnswer).filter { it.answered != AnswerState.Sent }
         return all.firstOrNull { it.answered != AnswerState.Sending } ?: all.firstOrNull()
     }
 
@@ -345,7 +352,7 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
             is ComposerAction.Favorite -> backend.choices.star(action.key, action.on)
             is ComposerAction.Hide -> backend.choices.hide(env, action.key, action.on)
             is ComposerAction.SaveDraft -> saveDraft(action.draft)
-            is ComposerAction.Send -> if (!LocalCommands.take(backend, key, action.message, freshOffered(), catalog.driver(flow.value.run.model.instanceId)) { change { isFresh = true } }) send(action.message)
+            is ComposerAction.Send -> if (!LocalCommands.take(backend, key, action.message, freshOffered(), catalog.driver(flow.value.run.model.instanceId)) { change { isFresh = true } }) sendOrPromote(action.message)
             ComposerAction.KeepHistory -> change { keepsAll = !keepsAll }
             ComposerAction.OpenParent -> synchronized(lock) { thread.subagent?.parentId }?.let { opened(ThreadKey(env, it)) }
             is ComposerAction.RemoveContext -> backend.contexts.remove(key, action.id)
@@ -357,6 +364,8 @@ internal class LiveComposer(private val backend: Backend, private val key: Threa
             is ComposerAction.Attach -> mentions.attach(action, key)
             ComposerAction.FreshSession -> change { isFresh = true }
             ComposerAction.KeepSession -> change { isFresh = false }
+            ComposerAction.BeCaptain -> LocalCommands.promote(backend, key)
+            ComposerAction.StayOrdinary -> Unit
             is ComposerAction.PutAttachment -> Unit
             is ComposerAction.RemoveAttachment -> backend.attachments.remove(action.id)
             is ComposerAction.RetryAttachment -> backend.attachments.retry(action.id)

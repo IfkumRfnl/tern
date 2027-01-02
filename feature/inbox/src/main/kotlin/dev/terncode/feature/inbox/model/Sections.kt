@@ -23,7 +23,14 @@ private val LISTED = listOf(Bucket.NeedsYou, Bucket.Recent, Bucket.Working, Buck
 private val RowOrder: Comparator<InboxRow> =
     compareByDescending<InboxRow> { it.place.sortKey }.thenBy { it.key.threadId }.thenBy { it.key.environmentId }
 
-private val RecentOrder: Comparator<InboxRow> = compareByDescending<InboxRow> { it.place.pinned }.then(RowOrder)
+/** The pinned rows, then the captains (T3 threadList.ts `captainsFirst`), then the rest. */
+internal val PlaceOrder: Comparator<InboxRow> = compareBy { if (it.place.pinned) 0 else if (it.marks.captain != null) 1 else 2 }
+
+private val RecentOrder: Comparator<InboxRow> = PlaceOrder.then(RowOrder)
+
+/** Recent with the rows at work in it, which go by when they were last written to. */
+internal val FoldedOrder: Comparator<InboxRow> =
+    PlaceOrder.thenByDescending { if (it.bucket == Bucket.Working) it.time.activityAt else it.place.sortKey }.thenBy { it.key.threadId }
 
 /**
  * The sort key of a bucket. Needs you, Recent and Settled: latest first. Working: the longest-running first, so a thread

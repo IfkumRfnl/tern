@@ -63,6 +63,7 @@ class AppThread : Entity, Cloneable {
     var lastVisitedAt: String? = null; internal set
     var opens: RawJson? = null; internal set
     var titleRegeneration: RawJson? = null; internal set
+    var captain: Captain? = null; internal set
 
     /** The last rollback that was asked for. What one takes away is in no history (docs/decisions/011). */
     var rollbackRequestId: Id? = null; internal set

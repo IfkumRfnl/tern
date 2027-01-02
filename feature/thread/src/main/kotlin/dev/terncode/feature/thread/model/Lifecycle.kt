@@ -11,7 +11,7 @@ import dev.terncode.protocol.model.RunStatus
 /** What a line at the end of the thread offers: T3's `runStatusAction`. */
 enum class LineOrder { StopBackground, Wake, Unsettle, Dismiss }
 
-enum class LineMark { Terminal, People, User, Alarm, Settled, Merged }
+enum class LineMark { Terminal, People, User, Alarm, Settled, Merged, Captain, CaptainAsks, CaptainSilent }
 
 /**
  * A state of the thread that closes its feed, with its one action (`ThreadStatusLineModel`): "Running 2 commands · Stop",
@@ -35,6 +35,9 @@ data class StatusLine(
 
         /** The [key] of the line of the agents at work; it opens their sheet. */
         const val AGENTS = "agents"
+
+        /** The [key] of the line that says what a captain or its threads do; it opens their page. */
+        const val CAPTAIN = "captain"
     }
 }
 

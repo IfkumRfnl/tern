@@ -1,21 +1,22 @@
 package dev.terncode.feature.inbox
 
 import dev.terncode.feature.inbox.list.Folds
-import dev.terncode.feature.inbox.model.GroupDiff
-import dev.terncode.feature.inbox.model.GroupIcon
-import dev.terncode.feature.inbox.model.GroupIconKind
-import dev.terncode.feature.inbox.sync.StoredRow
-import org.junit.jupiter.api.Assertions.assertNull
 import dev.terncode.feature.inbox.list.InboxItem
 import dev.terncode.feature.inbox.list.presentInbox
 import dev.terncode.feature.inbox.model.Bucket
+import dev.terncode.feature.inbox.model.CaptainMark
+import dev.terncode.feature.inbox.model.GroupDiff
+import dev.terncode.feature.inbox.model.GroupIcon
+import dev.terncode.feature.inbox.model.GroupIconKind
 import dev.terncode.feature.inbox.model.GroupOutline
 import dev.terncode.feature.inbox.model.InboxRow
 import dev.terncode.feature.inbox.model.InboxSection
 import dev.terncode.feature.inbox.model.RowGroup
 import dev.terncode.feature.inbox.model.ThreadGroups
 import dev.terncode.feature.inbox.model.buildSections
+import dev.terncode.feature.inbox.sync.StoredRow
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 
@@ -46,6 +47,16 @@ class ThreadGroupsTest {
             listOf(GroupOutline("Review bugs  ·  3", false, diff = far), GroupOutline(null, false, diff = far), GroupOutline(null, true, diff = far), GroupOutline("Other  ·  1", true), null, null),
             recent.outlines,
         )
+    }
+
+    @Test
+    fun `captains stand above the other active threads, and one in a group brings the group along`() {
+        fun captain(row: InboxRow) = InboxRow(row.key, row.project, row.title, row.place, row.time, row.line, row.marks.copy(captain = CaptainMark()), row.request, row.status, row.syncing)
+        val rows = listOf(
+            testRow("new", at = 900), grouped(testRow("g", at = 850), other), captain(testRow("old captain", at = 300)),
+            captain(grouped(testRow("grouped captain", at = 200), review)), grouped(testRow("member", at = 100), review), testRow("pinned", at = 1, pinned = true),
+        )
+        assertEquals(listOf("pinned", "grouped captain", "member", "old captain", "g", "new"), ThreadGroups.sections(buildSections(rows), setOf("e1")).single().ids())
     }
 
     @Test

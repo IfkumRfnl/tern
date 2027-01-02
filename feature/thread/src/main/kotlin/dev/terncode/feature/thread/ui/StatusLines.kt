@@ -56,8 +56,9 @@ internal fun StatusLineRow(theme: Theme, line: StatusLine, readOnly: Boolean, op
             Arrangement.spacedBy(6.dp),
             Alignment.CenterVertically,
         ) {
-            Icon(iconOf(line.mark), theme.text.tertiary, size = 13.dp)
-            Text(line.label, Type.labelS, theme.text.secondary, maxLines = 1)
+            val asks = line.mark == LineMark.CaptainAsks
+            Icon(iconOf(line.mark), if (asks) theme.status.warning else theme.text.tertiary, size = 13.dp)
+            Text(line.label, Type.labelS, if (asks) theme.status.warning else theme.text.secondary, maxLines = 1)
         }
         if (line.action.isEmpty()) return@Row
         Text("·", Type.labelS, theme.text.tertiary)
@@ -85,4 +86,7 @@ private fun iconOf(mark: LineMark) = when (mark) {
     LineMark.Alarm -> Icons.Clock
     LineMark.Settled -> Icons.Check
     LineMark.Merged -> Icons.Merged
+    LineMark.Captain -> Icons.Circling
+    LineMark.CaptainAsks -> Icons.Question
+    LineMark.CaptainSilent -> Icons.Alert
 }

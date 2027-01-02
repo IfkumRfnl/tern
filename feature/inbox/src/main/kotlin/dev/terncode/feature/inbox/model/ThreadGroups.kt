@@ -91,8 +91,7 @@ object ThreadGroups {
         val grouped = working.rows.filter { groupOf(it) != null }
         if (grouped.isEmpty()) return sections
         val recent = sections.firstOrNull { it.bucket == Bucket.Recent }
-        val order = compareByDescending<InboxRow> { it.place.pinned }.thenByDescending { if (it.bucket == Bucket.Working) it.time.activityAt else it.place.sortKey }.thenBy { it.key.threadId }
-        val joined = InboxSection(Bucket.Recent, (recent?.rows.orEmpty() + grouped).sortedWith(order), (recent?.total ?: 0) + grouped.size)
+        val joined = InboxSection(Bucket.Recent, (recent?.rows.orEmpty() + grouped).sortedWith(FoldedOrder), (recent?.total ?: 0) + grouped.size)
         val out = sections.mapNotNullTo(ArrayList()) { s ->
             when {
                 s === recent -> joined
@@ -124,7 +123,16 @@ object ThreadGroups {
             active.clear()
             active += stay
         }
-        return adjacent(pinned, groupOf) + adjacent(active, groupOf, groupsFirst = true)
+        return adjacent(pinned, groupOf) + captainsFirst(adjacent(active, groupOf, groupsFirst = true), groupOf)
+    }
+
+    /** A captain in a group brings the group along, so its members stay under their heading (T3 `captainsFirst`). */
+    private fun captainsFirst(rows: List<InboxRow>, groupOf: (InboxRow) -> RowGroup?): List<InboxRow> {
+        val captains = rows.filter { it.marks.captain != null }
+        if (captains.isEmpty()) return rows
+        val groups = captains.mapNotNullTo(HashSet()) { groupOf(it)?.id }
+        val (leads, rest) = rows.partition { it.marks.captain != null || groupOf(it)?.id in groups }
+        return leads + rest
     }
 
     /** `adjacentGroupMembers`: each group's block takes its highest member's place, or all stand first; members keep their order. */

@@ -92,9 +92,7 @@ object ListFilters {
     fun foldWorking(state: InboxState): InboxState {
         val working = state.sections.firstOrNull { it.bucket == Bucket.Working } ?: return state
         val recent = state.sections.firstOrNull { it.bucket == Bucket.Recent }
-        val rows = (recent?.rows.orEmpty() + working.rows).sortedWith(
-            compareByDescending<InboxRow> { it.place.pinned }.thenByDescending { if (it.bucket == Bucket.Working) it.time.activityAt else it.place.sortKey }.thenBy { it.key.threadId },
-        )
+        val rows = (recent?.rows.orEmpty() + working.rows).sortedWith(FoldedOrder)
         val merged = InboxSection(Bucket.Recent, rows, (recent?.total ?: 0) + working.total)
         val sections = state.sections.filter { it.bucket != Bucket.Working && it.bucket != Bucket.Recent }.toMutableList()
         sections.add(sections.indexOfFirst { it.bucket > Bucket.Recent }.let { if (it < 0) sections.size else it }, merged)

@@ -56,6 +56,8 @@ data class ThreadSide(
     val subagent: SubagentBar? = null,
     /** `/clear` is armed: the next message starts a fresh session (T3 FreshSessionNotice). */
     val fresh: Boolean = false,
+    /** `/captain` is armed: the new thread starts as a captain (T3 CaptainDraftNotice). */
+    val captain: Boolean = false,
     /** What the user may want to ask next, as the machine guesses it: the empty field shows it (T3 `promptSuggestion`). */
     val suggestion: String? = null,
     /** Null where a secret cannot be kept out of the chat. */
@@ -130,7 +132,7 @@ data class RunActivity(val running: Boolean = false, val canSteer: Boolean = tru
 data class SlashCommand(val name: String, val about: String, val anywhere: Boolean = false, val does: CommandDoes = CommandDoes.Insert)
 
 /** What picking a command does: put it in the text, or something in the app. */
-enum class CommandDoes { Insert, OpenModels, FreshSession, Fork, AddSecret }
+enum class CommandDoes { Insert, OpenModels, FreshSession, Fork, AddSecret, BeCaptain }
 
 @Immutable
 data class Skill(
@@ -325,6 +327,12 @@ sealed interface ComposerAction {
 
     /** `/clear` is taken back: the next message goes on in the current session. */
     data object KeepSession : ComposerAction
+
+    /** `/captain` is picked: the thread becomes a captain now, a new one when it starts. */
+    data object BeCaptain : ComposerAction
+
+    /** A new thread starts as an ordinary one after all. */
+    data object StayOrdinary : ComposerAction
 
     /** The thread is forked from its last reply. [done] hears at once whether it is. */
     class ForkLatest(val done: (Boolean) -> Unit) : ComposerAction

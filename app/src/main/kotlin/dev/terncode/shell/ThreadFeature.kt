@@ -45,6 +45,8 @@ import dev.terncode.design.page.choose
 import dev.terncode.design.page.confirm
 import dev.terncode.design.tokens.Theme
 import dev.terncode.feature.browser.Tunnel
+import dev.terncode.feature.cards.CaptainAsk
+import dev.terncode.feature.cards.CaptainCards
 import dev.terncode.feature.cards.CardAnswer
 import dev.terncode.feature.cards.CardHost
 import dev.terncode.feature.cards.CardSlot
@@ -79,6 +81,7 @@ import dev.terncode.feature.settings.tools.McpTarget
 import dev.terncode.feature.settings.tools.mcpSignIn
 import dev.terncode.feature.thread.ThreadHost
 import dev.terncode.feature.thread.ThreadScreen
+import dev.terncode.feature.thread.model.CaptainBar
 import dev.terncode.feature.thread.model.HandoffEnd
 import dev.terncode.feature.thread.model.PageRef
 import dev.terncode.feature.thread.model.homeWidgetId
@@ -94,6 +97,7 @@ import dev.terncode.feature.thread.view.WorkspaceTool
 import dev.terncode.feature.voice.AloudBar
 import dev.terncode.feature.voice.AloudChoices
 import dev.terncode.live.AloudDesk
+import dev.terncode.live.CaptainMove
 import dev.terncode.live.Drafts
 import dev.terncode.live.LinkPaths
 import dev.terncode.live.PullLink
@@ -217,6 +221,7 @@ internal class ThreadFeature(private val app: AppModel) : Feature {
             }, strip = {
                 MissingWorkspaceSlot(theme, app, to)
                 if (card != null) CardSlot(theme, card, cards, host)
+                cards?.captain?.let { c -> CaptainCards(theme, aloudPlace(to), c.asks.collectAsState().value, app.captainPicks, c, host::ofAsk) }
             })
         }
     }
@@ -529,6 +534,10 @@ private class ScreenHost(
 
     private fun canMove() = app.phone?.backend?.calls(to.environmentId)?.let { linksOn(it) && it.config.value.at("environment", "capabilities").flag("threadImport") } == true
 
+    override fun openThreads() {
+        app.stack.push(Destination.At(FeatureKey.Agents, to.environmentId, to.threadId))
+    }
+
     override fun openSetup() {
         val cards = thread.live?.cards ?: return
         val overlays = app.overlays ?: return
@@ -557,10 +566,34 @@ private class ScreenHost(
         app.stack.push(Destination.Thread(card.environmentId, card.to))
     }
 
-    override fun link(card: ThreadCard.Link, give: suspend (CardAnswer) -> String?) {
+    override fun openCaptain(captain: CaptainBar) {
+        val there = app.phone?.backend?.inbox?.environment(captain.environmentId)
+        app.stack.push(if (there != null) Destination.Thread(captain.environmentId, captain.threadId) else Destination.At(FeatureKey.Linked, to.environmentId, captain.environmentId, captain.threadId, "another machine", captain.title))
+    }
+
+    override fun leaveCaptain(captain: CaptainBar) {
+        CaptainDesk(app, app.phone?.backend ?: return).move(listOf(key), CaptainMove(ThreadKey(captain.environmentId, captain.threadId), takes = false))
+    }
+
+    private val askHosts = HashMap<String, CardHost>()
+
+    /** For what a thread of this captain asks, which may be on another machine. */
+    fun ofAsk(ask: CaptainAsk): CardHost = askHosts.getOrPut(ask.environmentId) {
+        object : CardHost by this {
+            override fun openThread(threadId: String) {
+                app.stack.push(Destination.Thread(ask.environmentId, threadId))
+            }
+
+            override fun link(card: ThreadCard.Link, give: suspend (CardAnswer) -> String?) = linkOn(ask.environmentId, card, give)
+        }
+    }
+
+    override fun link(card: ThreadCard.Link, give: suspend (CardAnswer) -> String?) = linkOn(to.environmentId, card, give)
+
+    private fun linkOn(environmentId: String, card: ThreadCard.Link, give: suspend (CardAnswer) -> String?) {
         val backend = app.phone?.backend ?: return
         val overlays = app.overlays ?: return
-        val here = backend.calls(to.environmentId)
+        val here = backend.calls(environmentId)
         val flow = LinkFlow(backend::allCalls, backend::addressesOf, overlays)
         fun with(target: LinkTarget) = flow.access(target, card.access.ifEmpty { null }) { access, code -> give(CardAnswer.Link(target.environmentId, target.label, target.urls, access.wire, code)) }
         app.scope.launch {

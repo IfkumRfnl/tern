@@ -1,21 +1,21 @@
 package dev.terncode.live
 
 import dev.terncode.calls.Answer
-import dev.terncode.calls.list
 import dev.terncode.calls.double
 import dev.terncode.calls.int
+import dev.terncode.calls.list
 import dev.terncode.calls.words
 import dev.terncode.feature.composer.model.Decision
 import dev.terncode.feature.composer.sync.Payloads
 import dev.terncode.feature.inbox.model.AnswerPhase
 import dev.terncode.feature.inbox.model.Bucket
+import dev.terncode.feature.inbox.model.HitRank
 import dev.terncode.feature.inbox.model.InboxAction
 import dev.terncode.feature.inbox.model.InboxEnvironment
 import dev.terncode.feature.inbox.model.InboxRow
 import dev.terncode.feature.inbox.model.InboxSource
 import dev.terncode.feature.inbox.model.InboxState
 import dev.terncode.feature.inbox.model.LinkStatus
-import dev.terncode.feature.inbox.model.HitRank
 import dev.terncode.feature.inbox.model.MachineKind
 import dev.terncode.feature.inbox.model.MachineLink
 import dev.terncode.feature.inbox.model.MessageHit
@@ -27,6 +27,9 @@ import dev.terncode.feature.inbox.model.ThreadGroups
 import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.feature.inbox.model.UsageChip
 import dev.terncode.feature.inbox.model.buildSections
+import dev.terncode.feature.inbox.sync.CaptainFleet
+import dev.terncode.feature.inbox.sync.CaptainMachine
+import dev.terncode.feature.inbox.sync.CaptainWatch
 import dev.terncode.feature.inbox.sync.EnvironmentRows
 import dev.terncode.feature.inbox.sync.PullRef
 import dev.terncode.feature.inbox.sync.RequestText
@@ -45,8 +48,8 @@ import dev.terncode.sync.shell.ShellChange
 import dev.terncode.sync.shell.ShellState
 import dev.terncode.sync.shell.ShellStatus
 import java.time.Instant
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -431,7 +434,19 @@ internal class LiveInbox(
         for (e in envs.values) e.rows.link(InboxLinks.phase(e.status, e.machine != null, broken.isNotEmpty() || !e.isOn))
         val remote = InboxLinks.remoteWork(envs.values.map { (it.status.state == SessionState.Ready) to it.rows })
         for (e in envs.values) e.rows.remoteWork(remote[e.known.id].orEmpty())
+        val led = captainWatch.update(envs.values.filter { it.isOn }.map { CaptainMachine(it.known.id, it.status.state == SessionState.Ready, it.rows.shellThreads) })
+        captainFlow.value = led
+        for (e in envs.values) e.rows.captains(if (led.captains.isEmpty()) emptyMap() else led.captains.filterKeys { it.environmentId == e.known.id }.entries.associate { (key, state) -> key.threadId to state.work })
+        captainWake?.cancel(false)
+        captainWake = captainWatch.wakeAt.takeIf { it > 0 }?.let { lane.schedule(::dirty, (it - now()).coerceAtLeast(1), TimeUnit.MILLISECONDS) }
     }
+
+    private val captainWatch = CaptainWatch(now)
+    private val captainFlow = MutableStateFlow(CaptainFleet())
+    private var captainWake: ScheduledFuture<*>? = null
+
+    /** The captains of all machines, and what their threads do and need. */
+    val captains: StateFlow<CaptainFleet> get() = captainFlow
 
     /** The highest place below which a machine that is there may have more. */
     private fun settledFrom() = envs.values.filter { it.isListed && it.status.state == SessionState.Ready }.maxOfOrNull { it.settledFrom } ?: 0

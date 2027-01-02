@@ -114,7 +114,7 @@ object Payloads {
     }
 
     /** In the project's own checkout: a new worktree needs a request the outbox does not know (`launchThread`). */
-    fun createThread(threadId: String, projectId: String, title: String, model: ModelSelection, access: Access, interactionMode: String): NewCommand =
+    fun createThread(threadId: String, projectId: String, title: String, model: ModelSelection, access: Access, interactionMode: String, captain: Boolean = false): NewCommand =
         NewCommand(threadId, Effect.Create) { commandId, _ ->
             command("thread.create", commandId, threadId) {
                 created()
@@ -125,6 +125,7 @@ object Payloads {
                 put("interactionMode", interactionMode)
                 put("branch", JsonNull)
                 put("worktreePath", JsonNull)
+                if (captain) put("captain", true)
             }
         }
 
@@ -132,8 +133,9 @@ object Payloads {
      * A thread with its first message and a place to work in, as T3's clients start one that needs more than the folder as it is
      * (`orchestration.launchThread`). Sent again with the same ids it is the same thread.
      */
-    fun launch(commandId: String, threadId: String, projectId: String, title: String, run: RunSettings, interactionMode: String, workspace: Workspace, message: OutgoingMessage, context: JsonObject? = null): JsonObject = buildJsonObject {
+    fun launch(commandId: String, threadId: String, projectId: String, title: String, run: RunSettings, interactionMode: String, workspace: Workspace, message: OutgoingMessage, context: JsonObject? = null, captain: Boolean = false): JsonObject = buildJsonObject {
         put("commandId", commandId)
+        if (captain) put("captain", true)
         put("creationSource", "mobile")
         put("threadId", threadId)
         put("projectId", projectId)

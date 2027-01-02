@@ -85,6 +85,7 @@ internal object MessageItems {
             Keys.MESSAGE -> i.message = r.text()
             Keys.LEVEL -> i.level = r.stringOrNull()
             Keys.MCP_SIGN_IN -> i.mcpSignIn = r.rawOrNull()
+            Keys.CAPTAIN_THREAD -> i.captainThread = r.rawOrNull()
             else -> return false
         }
     }

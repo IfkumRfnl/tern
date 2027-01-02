@@ -55,6 +55,7 @@ private val RowPress = PressLook(radius = 12.dp)
 /** The label of a line of background work opens its sheet, as T3's `onOpen`, and so does that of a worktree's setup; the other lines have no detail. */
 internal fun lineOpener(model: ThreadModel, overlays: Overlays, host: ThreadHost, line: StatusLine): (() -> Unit)? {
     if (line.key == StatusLine.SETUP) return host::openSetup
+    if (line.key == StatusLine.CAPTAIN) return host::openThreads
     if (line.key == StatusLine.AGENTS) return { overlays.openAgents(model, host) }
     if (line.order != LineOrder.StopBackground) return null
     return { overlays.openBackground(model, { a -> a.link?.let { host.openMention(Target(TargetKind.THREAD, it, a.title)) } }, host::openPull) }

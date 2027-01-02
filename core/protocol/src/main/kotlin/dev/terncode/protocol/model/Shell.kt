@@ -91,6 +91,9 @@ class ShellThread : Entity {
 
     /** T3's Thread groups beta: the group it is in, joined across machines by id. Absent on servers without it. */
     var group: ThreadGroup? = null; internal set
+
+    /** Set while the thread is a captain (T3 Captains): it runs other threads and speaks for them. */
+    var captain: Captain? = null; internal set
     var lastVisitedAt: String? = null; internal set
     var opens: RawJson? = null; internal set
     var titleRegeneration: RawJson? = null; internal set

@@ -1,5 +1,6 @@
 package dev.terncode.feature.thread.view
 
+import dev.terncode.protocol.model.Captain
 import dev.terncode.protocol.model.Message
 import dev.terncode.protocol.model.Run
 import dev.terncode.protocol.model.RuntimeRequest
@@ -36,6 +37,9 @@ interface ThreadView {
 
     /** A thread a provider's own subagent works in (T3's isProviderNativeSubagentThread): a workflow's opens with its script. */
     val isProviderSubagent: Boolean get() = false
+
+    /** Set while the thread is a captain: its list is a conversation then ([dev.terncode.feature.thread.model.CaptainChat]). */
+    val captain: Captain? get() = null
 }
 
 enum class ViewPhase { Empty, Cached, Synchronizing, Live, Deleted }

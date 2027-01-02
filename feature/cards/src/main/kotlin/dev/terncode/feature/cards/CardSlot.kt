@@ -80,7 +80,7 @@ interface CardHost {
 }
 
 @Stable
-private class Answering(private val source: CardsSource, private val card: ThreadCard, private val scope: CoroutineScope) {
+class Answering internal constructor(private val source: CardsSource, private val card: ThreadCard, private val scope: CoroutineScope) {
     var busy by mutableStateOf(false)
     var trouble by mutableStateOf("")
 
@@ -98,38 +98,41 @@ private class Answering(private val source: CardsSource, private val card: Threa
     }
 }
 
-/** One card, in the place of the run strip. */
+/** One card, in the place of the run strip. [head]: what stands over it, in place of whose it is; alone while the card [isFolded]. */
 @Composable
-fun CardSlot(theme: Theme, card: ThreadCard, source: CardsSource, host: CardHost, modifier: Modifier = Modifier) = key(card.id) {
+fun CardSlot(theme: Theme, card: ThreadCard, source: CardsSource, host: CardHost, modifier: Modifier = Modifier, isFolded: Boolean = false, head: (@Composable (Answering) -> Unit)? = null) = key(card.id) {
     val scope = rememberCoroutineScope()
     val answering = remember { Answering(source, card, scope) }
-    Column(
-        modifier.padding(vertical = 8.dp).fillMaxWidth().surface(theme.bg.raised, theme.stroke.strong, Radius.card).padding(1.dp).semantics { paneTitle = "Card" },
-    ) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(15.dp), Arrangement.spacedBy(10.dp)) {
-            when (card) {
-                is ThreadCard.Secret -> Secret(theme, card, answering, host)
-                is ThreadCard.Feedback -> Feedback(theme, card, answering)
-                is ThreadCard.Link -> Link(theme, card, answering, host)
-                is ThreadCard.Move -> Move(theme, card, answering, host)
-                is ThreadCard.Moving -> Moving(theme, card, answering, host)
-                is ThreadCard.Adopt -> Adopt(theme, card, answering)
-                is ThreadCard.Limit -> Limit(theme, card, answering, host)
-                is ThreadCard.Child -> Child(theme, card, host)
-                is ThreadCard.ChildApproval -> ChildApprovalCard(theme, card, answering)
-                is ThreadCard.Stuck -> Stuck(theme, answering)
-                is ThreadCard.Guest -> Guest(theme, card, answering)
-                is ThreadCard.SignIn -> SignIn(theme, card, answering, host)
-                is ThreadCard.Setup -> Setup(theme, card, answering, host)
-                is ThreadCard.Preparing -> Preparing(theme, card, answering, host)
-            }
-            if (answering.trouble.isNotEmpty()) Text(answering.trouble, Type.labelM, theme.status.dangerText, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    CardFrame(theme, modifier) {
+        head?.invoke(answering)
+        if (!isFolded) when (card) {
+            is ThreadCard.Secret -> Secret(theme, card, answering, host)
+            is ThreadCard.Feedback -> Feedback(theme, card, answering)
+            is ThreadCard.Link -> Link(theme, card, answering, host)
+            is ThreadCard.Move -> Move(theme, card, answering, host)
+            is ThreadCard.Moving -> Moving(theme, card, answering, host)
+            is ThreadCard.Adopt -> Adopt(theme, card, answering)
+            is ThreadCard.Limit -> Limit(theme, card, answering, host)
+            is ThreadCard.Child -> Child(theme, card, host)
+            is ThreadCard.ChildApproval -> ChildApprovalCard(theme, card, answering, named = head == null)
+            is ThreadCard.ChildQuestion -> ChildQuestionCard(theme, card, answering, host)
+            is ThreadCard.Stuck -> Stuck(theme, answering)
+            is ThreadCard.Guest -> Guest(theme, card, answering)
+            is ThreadCard.SignIn -> SignIn(theme, card, answering, host)
+            is ThreadCard.Setup -> Setup(theme, card, answering, host)
+            is ThreadCard.Preparing -> Preparing(theme, card, answering, host)
         }
+        if (answering.trouble.isNotEmpty()) Text(answering.trouble, Type.labelM, theme.status.dangerText, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 
 @Composable
-private fun Title(theme: Theme, title: String, about: String = "") {
+internal fun CardFrame(theme: Theme, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.padding(vertical = 8.dp).fillMaxWidth().surface(theme.bg.raised, theme.stroke.strong, Radius.card).padding(1.dp).semantics { paneTitle = "Card" },
+) { Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(15.dp), Arrangement.spacedBy(10.dp), content = content) }
+
+@Composable
+internal fun Title(theme: Theme, title: String, about: String = "") {
     Column {
         Text(title, Type.titleM, theme.text.primary, Modifier.semantics { heading() })
         if (about.isNotEmpty()) Text(about, Type.labelM, theme.text.secondary, Modifier.padding(top = 2.dp))
@@ -280,8 +283,8 @@ private fun Child(theme: Theme, card: ThreadCard.Child, host: CardHost) = Row(Mo
 
 /** T3's `ChildApproval`: "Approval from {title}" over the request, with every choice that the child's own card has. */
 @Composable
-private fun ChildApprovalCard(theme: Theme, card: ThreadCard.ChildApproval, answering: Answering) {
-    Text("Approval from ${card.title}", Type.labelM, theme.text.secondary, maxLines = 1)
+private fun ChildApprovalCard(theme: Theme, card: ThreadCard.ChildApproval, answering: Answering, named: Boolean) {
+    if (named) Text("Approval from ${card.title}", Type.labelM, theme.text.secondary, maxLines = 1)
     Title(theme, card.heading, card.why)
     if (card.text.isNotBlank()) AskedBox(theme, card.text)
     card.warning?.let { Text(it, Type.labelS, theme.status.warning) }

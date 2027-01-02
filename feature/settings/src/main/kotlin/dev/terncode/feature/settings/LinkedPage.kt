@@ -90,13 +90,15 @@ class LinkFlow(private val machines: () -> List<MachineCalls>, private val urls:
     fun access(target: LinkTarget, wanted: String?, done: suspend (LinkAccess, String) -> String?) {
         overlays.choose("What may agents do on ${target.label}?", LinkAccess.entries.map { Choice(it, it.title, it.about, selected = it.wire == (wanted ?: LinkAccess.Supervised.wire)) }) { access ->
             overlays.launch {
-                val there = machines().firstOrNull { it.environmentId == target.environmentId }?.takeIf { it.online.value }
-                val code = there?.let { mint(it, access) }
+                val code = code(target.environmentId, access)
                 if (code != null) finish(target, access, code, done)
                 else overlays.ask("Pairing code", "Code from ${target.label}", "Link", about = "T3 there makes one in its settings, or with: t3 pair", hidden = true) { typed -> overlays.launch { finish(target, access, typed.trim(), done) } }
             }
         }
     }
+
+    /** A code of machine [environmentId] for a link with [access]; null when it gives none to this phone. */
+    suspend fun code(environmentId: String, access: LinkAccess): String? = machines().firstOrNull { it.environmentId == environmentId }?.takeIf { it.online.value }?.let { mint(it, access) }
 
     private suspend fun finish(target: LinkTarget, access: LinkAccess, code: String, done: suspend (LinkAccess, String) -> String?) {
         overlays.toast("Linking ${target.label}…")

@@ -5,6 +5,7 @@ import dev.terncode.feature.thread.view.RowsMoved
 import dev.terncode.feature.thread.view.ThreadView
 import dev.terncode.feature.thread.view.ViewChange
 import dev.terncode.feature.thread.view.ViewPhase
+import dev.terncode.protocol.model.Captain
 import dev.terncode.protocol.model.Message
 import dev.terncode.protocol.model.Run
 import dev.terncode.protocol.model.RunStatus
@@ -34,6 +35,7 @@ class SyncView(private val state: ThreadState, override val threadId: String, pr
     override val sequence: Long get() = state.sequence
     override val error: String? get() = state.error
     override val isProviderSubagent: Boolean get() = state.data?.thread?.let { it.lineage?.relationshipToParent == "subagent" && it.creationSource == "provider" } == true
+    override val captain: Captain? get() = state.data?.thread?.captain
     override val starting: String? get() = state.data?.let { d -> d.records.runs.lastOrNull { it.status in GOING_ON }?.let { Starting.of(d, it) } }
 }
 

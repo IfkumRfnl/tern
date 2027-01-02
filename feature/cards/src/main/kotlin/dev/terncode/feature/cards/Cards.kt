@@ -52,6 +52,9 @@ sealed interface ThreadCard {
         val warning: String? = null,
     ) : ThreadCard
 
+    /** A thread that this captain runs asks something, answerable here. No [questions]: only in the thread itself. */
+    data class ChildQuestion(override val id: String, val threadId: String, val requestId: String, val title: String, val questions: List<AskedQuestion>, val live: Boolean) : ThreadCard
+
     /** A thread below this one waits for an answer. */
     data class Child(override val id: String, val title: String, val approval: Boolean, val side: Boolean = false) : ThreadCard
 
@@ -70,6 +73,13 @@ sealed interface ThreadCard {
     /** It was asked to stop and goes on. */
     data class Stuck(override val id: String) : ThreadCard
 }
+
+/** One question of a thread. [multi]: any number of [choices], at least [least]. [own]: words of the user's own answer it too. */
+@Immutable
+data class AskedQuestion(val id: String, val text: String, val about: String, val choices: List<AskedAnswer>, val multi: Boolean, val least: Int, val own: Boolean, val required: Boolean)
+
+@Immutable
+data class AskedAnswer(val value: String, val label: String, val about: String)
 
 /** One step of making a worktree ready. [from], [to]: on the machine's clock, 0 while they are not known. [tail]: the end of what its script says. */
 @Immutable
@@ -139,6 +149,9 @@ sealed interface CardAnswer {
     }
 
     data object Decline : CardAnswer
+
+    /** By question; those of a question that takes several go as a list. */
+    data class Answers(val one: Map<String, String>, val many: Map<String, List<String>>) : CardAnswer
 
     /** The machine and a code that counts once. */
     class Link(val environmentId: String, val label: String, val urls: List<String>, val access: String, val code: String) : CardAnswer {

@@ -76,6 +76,7 @@ internal class RowMenu(private val app: AppModel, private val key: ThreadKey, pr
         return ThreadMenu(
             item("Rename", Icons.Pencil) { rename(thread) }, item("Regenerate title", Icons.Refresh) { regenerate() }, organize, handOff,
             if (caps.flag("threadAutoSettleOptOut") && !isChild) item("Auto-settle…", Icons.Check) { autoSettle(calls, thread) } else null,
+            CaptainDesk(app, backend).items(key, thread),
         )
     }
 

@@ -80,12 +80,18 @@ internal class Timeline(private val zone: ZoneId, private val folds: Boolean = t
 
     private var day: LocalDate? = null
 
+    /** Since when the thread is a captain, in ms; null for any other. */
+    private var captainSince: Long? = null
+
     /** The run that went on when the entries were made. */
     private var wasActive: String? = null
 
     /** With [most], a thread that is new here begins with its end: the last entries with so many characters in all. */
     fun apply(view: ThreadView, changes: List<ViewChange>, most: Int = Int.MAX_VALUE): Rendered {
-        val moved = take(view, changes)
+        val since = view.captain?.let { millis(it.promotedAt) ?: 0 }
+        // Taking the role, or leaving it, changes what is shown of everything after it.
+        val moved = take(view, if (since == captainSince) changes else changes + ViewChange.EVERYTHING)
+        captainSince = since
         val before = slots.map { it.piece }
         fill(view, changes.any { it.requests }, changes.any { it.agents })
         // The times of yesterday's messages have their day now.
@@ -191,7 +197,8 @@ internal class Timeline(private val zone: ZoneId, private val folds: Boolean = t
             val row = view.rows[i]
             val slot = slots[i]
             if (slot.row === row && !(requests && pieces.readsRequests(row)) && !(agents && pieces.readsAgents(row))) continue
-            slots[i] = Slot(row, pieces.of(row))
+            val hides = captainSince?.let { !CaptainChat.shows(row.item, it, view.runs) } == true
+            slots[i] = Slot(row, if (hides) Piece.Hidden else pieces.of(row))
             changed += i
             made++
         }
@@ -211,8 +218,15 @@ internal class Timeline(private val zone: ZoneId, private val folds: Boolean = t
     private fun rendered(view: ThreadView, drafts: List<Draft>): Rendered {
         val active = activeRun(view)
         val run = active?.let { runNow(it, drafts, view.starting, view.requests.any { r -> r.status == RequestStatus.Pending }) }
+        val since = captainSince
+        val list = when {
+            !folds -> entries
+            since == null -> folding.of(entries, view.runs, active?.id, run?.since ?: 0)
+            // The work of a captain is not there to fold, and what it does is said below ([CaptainChat.line]).
+            else -> folding.of(entries, view.runs.filter { (millis(it.requestedAt) ?: 0) < since })
+        }
         return Rendered(
-            RenderList(if (folds) folding.of(entries, view.runs, active?.id, run?.since ?: 0) else entries), view.phase, run, queue(view), view.earlier, view.error,
+            RenderList(list), view.phase, if (since == null) run else run?.copy(live = null), queue(view), view.earlier, view.error,
             entries.lastOrNull { it.source?.prose?.isGrowing == true }?.key, WorkspaceRevision.of(view.rows),
         )
     }

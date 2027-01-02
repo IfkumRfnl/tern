@@ -42,7 +42,9 @@ import dev.terncode.design.project.ProjectBadge
 import dev.terncode.design.project.ProjectMark
 import dev.terncode.design.tokens.Theme
 import dev.terncode.design.tokens.Type
+import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** One of several, in a sheet. [mark]: a project's own icon, in the place of [icon]. */
 @Immutable
@@ -123,6 +125,37 @@ fun Overlays.confirm(title: String, about: String, action: String, danger: Boole
                         done()
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A question with words of its own and several answers, the first the one that is expected; Cancel stands below them. The place of the answer, -1 for none. */
+suspend fun Overlays.decide(title: String, about: String, answers: List<String>): Int = suspendCancellableCoroutine { waits ->
+    var given = -1
+    openSheet(title, onClosed = { if (waits.isActive) waits.resume(given) }) { sheet ->
+        Column(Modifier.fillMaxWidth().sheetBottom(16.dp)) {
+            SheetHeader(theme, title)
+            Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                Text(about, Type.bodyM, theme.text.secondary, Modifier.padding(bottom = 8.dp))
+                for ((i, answer) in answers.withIndex()) Button(theme, answer, Modifier.fillMaxWidth(), if (i == 0) ButtonKind.Primary else ButtonKind.Secondary) {
+                    given = i
+                    sheet.close()
+                }
+                Button(theme, "Cancel", Modifier.fillMaxWidth(), ButtonKind.Quiet) { sheet.close() }
+            }
+        }
+    }
+}
+
+/** What went wrong, in more words than a notice has time for. It stays until it is closed. */
+fun Overlays.tell(title: String, about: String) {
+    openSheet(title) { sheet ->
+        Column(Modifier.fillMaxWidth().sheetBottom(16.dp)) {
+            SheetHeader(theme, title)
+            Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
+                Text(about, Type.bodyM, theme.text.secondary)
+                Button(theme, "OK", Modifier.fillMaxWidth()) { sheet.close() }
             }
         }
     }

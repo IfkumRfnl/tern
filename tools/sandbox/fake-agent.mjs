@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
+import { mcpCaller } from './mcp-call.mjs';
 import { codeBlock, markdown, outputLines, paragraph, rng, sentence } from './synth-text.mjs';
 
 const out = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
@@ -126,6 +127,14 @@ class Turn {
     this.update({ sessionUpdate: 'tool_call', toolCallId, title, kind, status: 'pending', rawInput });
     await this.wait();
     this.update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', rawOutput });
+  }
+  /** A real call of one of T3's own tools, shown as the providers show theirs. */
+  async t3(name, input) {
+    const toolCallId = this.toolId();
+    this.update({ sessionUpdate: 'tool_call', toolCallId, title: `mcp__t3-code__${name}`, kind: 'other', status: 'in_progress', rawInput: input });
+    const result = await this.session.mcp(name, input);
+    this.update({ sessionUpdate: 'tool_call_update', toolCallId, status: result.isError ? 'failed' : 'completed', rawOutput: result.structuredContent ?? { content: result.content } });
+    return result;
   }
   async question() {
     this.check();
@@ -259,6 +268,22 @@ const scenarios = {
     if (answer?.action === 'cancel') throw new Cancelled();
     await t.say(`Surveying: ${(answer?.content?.areas ?? []).join(', ') || 'nothing'}.`);
   },
+  // A T3 captain: it answers with `message_user`, hands the work to threads and says where it stands.
+  async captain(t) {
+    await t.t3('message_user', { message: 'On it. I am splitting this over four threads and will tell you when it is ready.' });
+    await t.t3('user_status_update', { status: 'Spring release: checks running' });
+    for (const [title, task] of CAPTAIN_TASKS) await t.t3('delegate_task', { title, task });
+    await t.say('Everything is handed out. Nobody sees this line.');
+  },
+  async reply(t) {
+    await t.wait(1500);
+    await t.t3('message_user', { message: 'Noted. The release waits until the tide tables are checked. The rest goes on.' });
+  },
+  // A captain's own question, which its agent does not wait for.
+  async ask(t) {
+    await t.t3('message_user', { message: 'The store texts are ready in both languages.', question: {
+      text: 'Publish the harbour app on Friday, or wait for the new tide tables?', choices: ['Publish on Friday', 'Wait for the tables'] } });
+  },
   // Links to pull requests of the project's own repository (its git remote), and one of another repository.
   async pulls(t) {
     let repo = 'https://github.com/tern-sandbox/harbour';
@@ -271,6 +296,13 @@ const scenarios = {
       `The diff is at ${repo}/pull/38/files.`].join('\n'));
   },
 };
+
+const CAPTAIN_TASKS = [
+  ['Check the tide tables', 'Compare the tide tables with last year, slowly. [tern:wait ms=10800000]'],
+  ['Publish the preview', 'Publish a preview build of the harbour app. [tern:approval]'],
+  ['Pick the launch area', 'Find out which area the launch covers. [tern:question]'],
+  ['Write the release notes', 'Write the notes for the spring release. [tern:tour seed=6]'],
+];
 
 const TABLES = [
   'What changed:', '', '| Area | What it does now |', '|---|---|', '| Uploads | Keep going by themselves when the line comes back, and the message waits for them |',
@@ -289,12 +321,23 @@ function parseScenario(prompt) {
   return { name: last[1], args: Object.fromEntries([...last[2].matchAll(/([a-z]+)=([\w.-]+)/g)].map((m) => [m[1], m[2]])) };
 }
 
+/** What T3 writes under a captain's message names the role: then the message may be plain words, and is answered as a captain does. */
+function captainScenario(s, prompt) {
+  const text = (prompt ?? []).map((b) => (b?.type === 'text' ? b.text : '')).join('\n');
+  const briefed = text.includes("this thread's captain");
+  const said = text.split(/\n\n?\[T3 Code:|You are this thread's captain/)[0];
+  if (/\[tern:/.test(said)) return null;
+  if (!briefed && !text.includes('[T3 Code: you are the captain')) return null;
+  if (/only when a request finishes/.test(text)) return { name: 'echo', args: {} };
+  return { name: /release/i.test(said) ? 'captain' : /ask/i.test(said) ? 'ask' : 'reply', args: {} };
+}
+
 async function prompt(params) {
   const s = sessions.get(params.sessionId);
   if (!s) throw new Error('unknown session');
   s.cancelled = false;
   running++;
-  const { name, args } = parseScenario(params.prompt);
+  const { name, args } = captainScenario(s, params.prompt) ?? parseScenario(params.prompt);
   try {
     await scenarios[name](new Turn(s, args));
     return { stopReason: 'end_turn' };
@@ -307,7 +350,7 @@ async function prompt(params) {
 }
 
 function open(params, id) {
-  const s = { id, cwd: params.cwd, model: 'tern-fast', effort: 'low', cancelled: false, tools: 0, files: new Map() };
+  const s = { id, cwd: params.cwd, model: 'tern-fast', effort: 'low', cancelled: false, tools: 0, files: new Map(), mcp: mcpCaller(params.mcpServers) };
   sessions.set(id, s);
   return s;
 }

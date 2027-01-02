@@ -2,6 +2,7 @@ package dev.terncode.protocol
 
 import dev.terncode.protocol.decode.direct.DirectDecoder
 import dev.terncode.protocol.json.ProtocolJson
+import dev.terncode.protocol.model.Captain
 import dev.terncode.protocol.model.DynamicToolItem
 import dev.terncode.protocol.model.ShellThread
 import dev.terncode.protocol.model.ShellThreadUpdated
@@ -44,6 +45,15 @@ class ParityFieldsTest {
         val row = DirectDecoder.shellItem(shellThread(""","group":{"id":"g","name":"G"}""")) as ShellThreadUpdated
         assertEquals("2026-12-01T00:00:00.000Z", row.thread.createdAt, "what follows it is read too")
         assertNull((DirectDecoder.shellItem(shellThread(""","group":{"id":"g"}""")) as ShellThreadUpdated).thread.group, "a group without a name is none")
+    }
+
+    /** contracts orchestrationV2.ts at d623a105f: `ThreadCaptain`, with the captain's own words once it has said some. */
+    @Test
+    fun `a shell row says that it is a captain, and where its work stands`() {
+        fun captains(more: String) = listOf(DirectDecoder.shellItem(shellThread(more)), ProtocolJson.shellItem(shellThread(more))).map { (it as ShellThreadUpdated).thread.captain }
+        val captain = Captain("2027-01-02T08:00:00.000Z", "Login fix in review")
+        assertEquals(listOf(captain, captain), captains(""","captain":{"promotedAt":"2027-01-02T08:00:00.000Z","status":"Login fix in review"}"""))
+        assertEquals(listOf(null, null), captains(""","captain":null"""))
     }
 
     private fun tool(status: String, path: String) =

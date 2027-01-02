@@ -203,6 +203,7 @@ internal class Backend(private val ports: BackendPorts) {
     internal val pullRouting = PullRouting({ machines.keys.map { RoutedCalls(calls(it) as LiveCalls, this) } })
     val drafts = Drafts(File(ports.folder, "drafts"), ::isGone)
     val words = KeptWords(File(ports.folder, "words"), ::isGone)
+    val captainDraft = CaptainDraft(WholeFile(File(ports.folder, "captain-draft")))
     internal val unsent = UnsentDesk(File(ports.folder, "unsent"), this)
     val choices = Choices(ports.folder, lane) { machines.mapValues { it.value.catalog } }
     val pictures: PictureDesk = PictureDesk(PicturePorts(File(ports.folder, "pictures"), ::on, fetch = { env, resource, into -> calls(env).fetch(resource, into) }, videos = VideoPorts(File(ports.folder, "videos"), { env, resource -> calls(env).file(resource) }, { env -> calls(env).name }), own = { attachments.fileOf(it) }, again = { env -> calls(env).online.first { it }.also { attachments.quiet(env) } }))
@@ -749,6 +750,10 @@ internal class Backend(private val ports: BackendPorts) {
 
     /** Where the next new thread of that project works: a worktree that was made for it. Taken once. Main thread. */
     var givenPlace: GivenPlace? = null
+
+    /** Makes a thread a captain after what the user is asked about it, and says what went wrong. Set by the screens (CaptainDesk.makeNow). */
+    @Volatile
+    var makeCaptain: suspend (ThreadKey) -> Boolean = { false }
 
     /** Words for a thread's field, before what stands there. */
     fun give(key: ThreadKey, text: String) {

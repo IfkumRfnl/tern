@@ -5,17 +5,18 @@ package dev.terncode.feature.inbox.sync
 import dev.terncode.design.icons.Brands
 import dev.terncode.design.project.ProjectMark
 import dev.terncode.feature.inbox.model.Bucket
+import dev.terncode.feature.inbox.model.CaptainMark
 import dev.terncode.feature.inbox.model.GroupIcon
 import dev.terncode.feature.inbox.model.InboxRow
 import dev.terncode.feature.inbox.model.LineKind
 import dev.terncode.feature.inbox.model.PendingFacts
+import dev.terncode.feature.inbox.model.PlaceMemo
 import dev.terncode.feature.inbox.model.ProviderMark
 import dev.terncode.feature.inbox.model.RequestKind
 import dev.terncode.feature.inbox.model.RowAnswer
 import dev.terncode.feature.inbox.model.RowGroup
 import dev.terncode.feature.inbox.model.RowLine
 import dev.terncode.feature.inbox.model.RowMarks
-import dev.terncode.feature.inbox.model.PlaceMemo
 import dev.terncode.feature.inbox.model.RowPlace
 import dev.terncode.feature.inbox.model.RowProject
 import dev.terncode.feature.inbox.model.RowRequest
@@ -29,9 +30,9 @@ import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.feature.inbox.model.bucketOf
 import dev.terncode.feature.inbox.model.sortKey
 import dev.terncode.protocol.model.RunStatus
-import dev.terncode.sync.ServerClock
 import dev.terncode.protocol.model.ShellProject
 import dev.terncode.protocol.model.ShellThread
+import dev.terncode.sync.ServerClock
 import java.time.DateTimeException
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
@@ -57,6 +58,8 @@ class RowExtras(
     val link: RowLink = RowLink.CONNECTED,
     /** A message of this phone waits to go to it. */
     val queued: Boolean = false,
+    /** Of a captain: what its threads do and need. */
+    val captain: CaptainWork? = null,
 ) {
     companion object {
         val NONE = RowExtras()
@@ -135,6 +138,7 @@ object ShellRows {
             ShelfFacts(t.settledOverride == "settled" && !queued, millis(t.snoozedAt), millis(t.snoozedUntil)),
             gone = t.archivedAt != null || t.deletedAt != null,
             lastVisitedAt = millis(t.lastVisitedAt),
+            isCaptain = t.captain != null,
         )
     }
 
@@ -144,6 +148,10 @@ object ShellRows {
         val failedAt = if (t.status == RunStatus.Failed) firstOf(t.latestRunCompletedAt, t.latestRunStartedAt, t.latestRunRequestedAt) else millis(t.updatedAt)
         return RunFacts(status in ACTIVE || remoteWorking, failed && !limited, limited, if (failed) failedAt else 0)
     }
+
+    internal fun asksApproval(t: ShellThread) = isApproval(t)
+
+    internal fun wasStopped(t: ShellThread) = t.status == RunStatus.Interrupted || t.status == RunStatus.Cancelled
 
     private fun isApproval(t: ShellThread) = t.pendingRuntimeRequest.let { it != null && it.kind != USER_INPUT && it.kind != "auth_refresh" }
 
@@ -177,21 +185,25 @@ object ShellRows {
     /** Null for a thread that is not listed. */
     fun row(environmentId: String, t: ShellThread, project: RowProject, now: Long, extras: RowExtras = RowExtras.NONE, driver: (String) -> String? = { null }): InboxRow? {
         if (!isListed(t)) return null
-        val facts = facts(t, extras.childAsks, extras.link.remoteWorking, extras.queued)
+        // What its threads need outranks a captain's own work.
+        val childAsks = extras.captain?.asks?.takeIf { it != ChildAsks.Nothing } ?: extras.childAsks
+        val facts = facts(t, childAsks, extras.link.remoteWorking, extras.queued)
         val bucket = bucketOf(facts, now) ?: return null
         val time = timeOf(t, bucket, facts, environmentId)
-        val holds = extras.childAsks != ChildAsks.Nothing || facts.pending.guests > 0 || Snoozing.hasQueuedTurnStart(t, now)
-        val place = RowPlace(bucket, sortKey(bucket, time, millis(t.settledAt)), t.pinnedAt != null, isUnread(t), canSnooze = !holds, memo = PlaceMemo(t.pinnedAt, t.pinOrderKey, t.activeOrderKey, t.unsettledAt, t.snoozedUntil))
+        val holds = childAsks != ChildAsks.Nothing || facts.pending.guests > 0 || Snoozing.hasQueuedTurnStart(t, now)
+        val place = RowPlace(bucket, if (t.captain != null && bucket == Bucket.Recent) anchorOf(t) else sortKey(bucket, time, millis(t.settledAt)), t.pinnedAt != null, isUnread(t), canSnooze = !holds, memo = PlaceMemo(t.pinnedAt, t.pinOrderKey, t.activeOrderKey, t.unsettledAt, t.snoozedUntil))
         val request = requestOf(t, extras.request, extras.answer)
         val marks = RowMarks(
             provider(driver(t.providerInstanceId) ?: t.providerInstanceId, t.modelSelection.model), PullRows.of(t), t.branch,
-            IssueRows.of(t.issues), t.runningSubagentCount ?: BackgroundTasks.subagents(t.pendingBackgroundTasks), extras.queued, opensOf(t.opens),
+            // A captain's own line counts its threads.
+            IssueRows.of(t.issues), if (t.captain != null) 0 else t.runningSubagentCount ?: BackgroundTasks.subagents(t.pendingBackgroundTasks), extras.queued, opensOf(t.opens),
             groupOf(t),
             "${t.providerInstanceId}/${t.modelSelection.model}",
             canMarkUnread(t, facts),
             PullRows.keys(t),
+            captain = if (t.captain == null) null else captainMark(t, extras.captain),
         )
-        val status = RowStatuses.of(t, facts, extras.link, childAsks = extras.childAsks) ?: Snoozing.wokeAt(t, now)?.let { RowStatus(RowStatusKind.Woke, it) }
+        val status = RowStatuses.of(t, facts, extras.link, childAsks, extras.captain?.since) ?: Snoozing.wokeAt(t, now)?.let { RowStatus(RowStatusKind.Woke, it) }
         return InboxRow(ThreadKey(environmentId, t.id), project, t.title, place, time, lineOf(t, bucket, extras, placeOf(t, project)), marks, request, status)
     }
 
@@ -227,12 +239,24 @@ object ShellRows {
 
     private fun lineOf(t: ShellThread, bucket: Bucket, extras: RowExtras, place: String): RowLine = when {
         extras.trouble != null -> RowLine(LineKind.Failed, extras.trouble)
+        captainMark(t, extras.captain).hasLine -> RowLine(LineKind.Plain, captainWords(t).ifEmpty { extras.captain?.counts?.words.orEmpty() })
         t.pendingRuntimeRequest != null && kindOf(t.pendingRuntimeRequest!!.kind) != null -> asked(t, extras.request)
         extras.childAsks != ChildAsks.Nothing -> RowLine(LineKind.Plain, "A subagent needs you")
         (t.pendingGuestMessageCount ?: 0) > 0 -> RowLine(LineKind.Plain, "A guest has written")
         bucket == Bucket.Working -> RowLine(LineKind.Plain, working(t).ifEmpty { place })
         else -> ended(t, place)
     }
+
+    private fun captainWords(t: ShellThread) = oneLine(t.captain?.status.orEmpty())
+
+    /** T3 `captainRowLine`: its own words on where the work stands come first, with a number beside them; then what its threads do. */
+    private fun captainMark(t: ShellThread, work: CaptainWork?): CaptainMark = when {
+        captainWords(t).isNotEmpty() -> CaptainMark(true, work?.counts?.working ?: 0)
+        else -> CaptainMark(!work?.counts?.words.isNullOrEmpty())
+    }
+
+    /** T3 `activeThreadAnchor`: what a captain's turns do never moves its row. */
+    private fun anchorOf(t: ShellThread) = maxOf(millis(t.createdAt), millis(t.unsettledAt))
 
     private fun asked(t: ShellThread, text: RequestText?): RowLine {
         val pending = checkNotNull(t.pendingRuntimeRequest)

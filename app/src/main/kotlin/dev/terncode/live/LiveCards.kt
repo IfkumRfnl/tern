@@ -16,8 +16,6 @@ import dev.terncode.calls.words
 import dev.terncode.feature.cards.CardAnswer
 import dev.terncode.feature.cards.CardsSource
 import dev.terncode.feature.cards.MoveState
-import dev.terncode.feature.cards.SecretField
-import dev.terncode.feature.cards.SecretSource
 import dev.terncode.feature.cards.SetupPhase
 import dev.terncode.feature.cards.SetupView
 import dev.terncode.feature.cards.ThreadCard
@@ -26,9 +24,7 @@ import dev.terncode.feature.thread.model.StatusLine
 import dev.terncode.feature.settings.tools.isT3Server
 import dev.terncode.protocol.model.FeedbackRequestItem
 import dev.terncode.protocol.model.HandoffRequestItem
-import dev.terncode.protocol.model.LinkRequestItem
 import dev.terncode.protocol.model.RawJson
-import dev.terncode.protocol.model.SecretRequestItem
 import dev.terncode.protocol.model.ShellThread
 import dev.terncode.protocol.model.SystemNoticeItem
 import dev.terncode.protocol.model.TurnItem
@@ -93,6 +89,11 @@ internal class LiveCards(private val backend: Backend, private val key: ThreadKe
     private var guestsOf: RawJson? = null
     private var guests: List<ThreadCard> = emptyList()
     private val children = ChildApprovals(backend, key, scope, ::publish)
+
+    private val asks = AskCards(backend, key)
+
+    /** What the thread and those it runs ask, when it is a captain: these have a card of their own. */
+    val captain = CaptainAsks(backend, key, scope)
 
     /** Side chats of the thread, the latest first. */
     @Volatile
@@ -251,7 +252,7 @@ internal class LiveCards(private val backend: Backend, private val key: ThreadKe
         // What the agent asks for comes before a move that waits for the turn to end: else neither ends.
         // A child that asks is the thread's "needs input" bar, as T3 shows it: no card of its own.
         flow.value = if (moving?.closes == true) listOf(moving) else (listOfNotNull(stuck?.let { ThreadCard.Stuck(it) }, (failedSetup as? ThreadCard.Setup)?.copy(hasDetails = setups.value != null)) +
-            thread + guests + listOfNotNull(setups.value?.takeIf { !handedOff && it.phase == SetupPhase.Running }?.let { ThreadCard.Preparing("prepare", it) }, moving, row?.let(::limit), row?.let(::adopt)) + children.cards).filter { it.id !in putAway }
+            thread + guests + listOfNotNull(setups.value?.takeIf { !handedOff && it.phase == SetupPhase.Running }?.let { ThreadCard.Preparing("prepare", it) }, moving, row?.let(::limit), row?.let(::adopt)) + if (row?.captain == null) children.cards else emptyList()).filter { it.id !in putAway }
     }
 
     /** The servers whose sign-in the user does not want to be asked for: T3's "Don't ask again" and "Turn off". */
@@ -273,30 +274,10 @@ internal class LiveCards(private val backend: Backend, private val key: ThreadKe
     }
 
     private fun cardOf(item: TurnItem): ThreadCard? = when (item) {
-        is SecretRequestItem -> if (item.secretStatus == "pending") secret(item) else null
         is FeedbackRequestItem -> if (item.feedbackStatus == "pending") feedback(item) else null
-        is LinkRequestItem -> if (item.linkStatus == "pending") ThreadCard.Link(item.id, "Link ${item.label ?: item.url ?: "a machine"}?", item.reason, item.hint.orEmpty(), item.environmentId.orEmpty(), item.url.orEmpty(), item.requestedAccess.orEmpty()) else null
         is HandoffRequestItem -> if (item.handoffStatus == "pending") ThreadCard.Move(item.id, item.environmentId.orEmpty(), item.label.orEmpty(), item.projectId.orEmpty()) else null
         is SystemNoticeItem -> item.providerThreadId?.let { p -> item.mcpSignIn.read().text("server")?.let { ThreadCard.SignIn(item.id, it, p) } }
-        else -> null
-    }
-
-    private fun secret(item: SecretRequestItem): ThreadCard {
-        val fields = item.fields.read().items.map { f -> SecretField(f.words("name"), f.words("label"), f.words("placeholder"), f.maybe("secret") != false, f.flag("optional")) }
-        val one = SecretField("", item.label, item.placeholder ?: "Paste the secret", true)
-        val link = SecretWords.link(item.url, item.reason)
-        return ThreadCard.Secret(item.id, item.label, item.reason, link, fields.ifEmpty { listOf(one) }, SecretWords.note(item.delivery, fields.isNotEmpty()), if (fields.isEmpty()) sources() else emptyList())
-    }
-
-    /** Where a reference can be read from, as the machine is set up. */
-    private fun sources(): List<SecretSource> {
-        val calls = backend.calls(env)
-        val config = calls.config.value
-        if (!config.at("featureFlags").flag("secretProviders") || !config.flag("secretRequestReferences") || !calls.grants.value.grants("providers:manage")) return emptyList()
-        val all = backend.catalog(env).setting("secretProviders") ?: return emptyList()
-        return (all as? kotlinx.serialization.json.JsonObject).orEmpty().mapNotNull { (id, p) ->
-            if (p.text("kind") == "one_password") SecretSource(id, p.words("label").ifEmpty { "1Password" }, "op://vault/item/field") else null
-        }
+        else -> asks.cardOf(item)
     }
 
     private fun feedback(item: FeedbackRequestItem): ThreadCard {
@@ -359,43 +340,9 @@ internal class LiveCards(private val backend: Backend, private val key: ThreadKe
     override suspend fun answer(card: ThreadCard, answer: CardAnswer): String? {
         val calls = backend.calls(env)
         return when (answer) {
-            is CardAnswer.Secret -> calls.ask("secrets.answerRequest", of(card) {
-                putJsonObject("answer") {
-                    put("type", "save")
-                    val one = answer.values[""]
-                    if (one != null) put("secret", one) else putJsonObject("values") { answer.values.forEach { (k, v) -> put(k, v) } }
-                }
-            }).secretTrouble(calls.name)
-            is CardAnswer.Reference -> calls.ask("secrets.answerRequest", of(card) {
-                putJsonObject("answer") {
-                    put("type", "reference")
-                    putJsonObject("reference") {
-                        put("provider", answer.source)
-                        put("reference", answer.reference)
-                    }
-                }
-            }).secretTrouble(calls.name)
-            is CardAnswer.Link -> calls.ask("peerLinks.answerRequest", of(card) {
-                putJsonObject("answer") {
-                    put("type", "link")
-                    if (answer.environmentId.isNotEmpty()) {
-                        put("environmentId", answer.environmentId)
-                        put("label", answer.label)
-                    }
-                    putJsonArray("urls") { answer.urls.forEach { add(JsonPrimitive(it)) } }
-                    put("access", answer.access)
-                    put("pairingCode", answer.code)
-                }
-            }, 60_000).trouble(calls.name)
-            is CardAnswer.Linked -> calls.ask("peerLinks.answerRequest", of(card) {
-                putJsonObject("answer") {
-                    put("type", "use-existing")
-                    put("environmentId", answer.environmentId)
-                }
-            }).trouble(calls.name)
+            is CardAnswer.Secret, is CardAnswer.Reference, is CardAnswer.Link, is CardAnswer.Linked -> asks.answer(card, answer)
             CardAnswer.Decline -> when (card) {
-                is ThreadCard.Secret -> calls.ask("secrets.answerRequest", of(card) { putJsonObject("answer") { put("type", "decline") } }).secretTrouble(calls.name)
-                is ThreadCard.Link -> calls.ask("peerLinks.answerRequest", of(card) { putJsonObject("answer") { put("type", "decline") } }).trouble(calls.name)
+                is ThreadCard.Secret, is ThreadCard.Link -> asks.answer(card, answer)
                 is ThreadCard.Preparing -> calls.ask("worktreeSetup.cancel", buildJsonObject { put("threadId", id) }).trouble(calls.name)
                 is ThreadCard.Move -> calls.ask("threadHandoff.cancel", of(card) { }).trouble(calls.name)
                 is ThreadCard.Feedback -> calls.ask("agentFeedback.answerRequest", of(card) { put("answer", "decline") }).trouble(calls.name)
@@ -423,6 +370,7 @@ internal class LiveCards(private val backend: Backend, private val key: ThreadKe
             is CardAnswer.Resume -> recover { put("autoResume", answer.on) }
             is CardAnswer.Snooze -> recover { put("snooze", answer.on) }
             is CardAnswer.Decide -> children.answer(card, answer)
+            is CardAnswer.Answers -> null
             CardAnswer.ForceStop -> {
                 val value = calls.ask("orchestration.forceStopThread", buildJsonObject {
                     put("threadId", id)
@@ -452,13 +400,6 @@ internal class LiveCards(private val backend: Backend, private val key: ThreadKe
                 body()
             }
         }
-    }
-
-    /** Only what the machine says of the request itself: an error of the transport could carry what was typed. */
-    private fun Answer.secretTrouble(machine: String): String? = when (this) {
-        is Answer.Given -> null
-        is Answer.Refused -> if (tag == "SecretRequestError" || tag == "EnvironmentAuthorizationError") words else "It could not be answered. Try again"
-        Answer.None -> "$machine did not answer"
     }
 
     override fun close() {

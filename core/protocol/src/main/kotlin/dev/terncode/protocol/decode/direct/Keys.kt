@@ -347,6 +347,9 @@ internal object Keys {
     const val FULL_SIZE_BYTES = 339
     const val NATIVE_TURN_REF = 340
     const val TURN_TOKEN_USAGE = 341
+    const val CAPTAIN = 342
+    const val PROMOTED_AT = 343
+    const val CAPTAIN_THREAD = 344
 
     val NAMES: Array<String> = arrayOf(
         "acceptedLabel", "activeAttemptId", "activeOrderKey", "activeProviderThreadId", "activeRunId", "activityRunStartedAt",
@@ -403,7 +406,7 @@ internal object Keys {
         "error",
         "handoffBlocked",
         "movedFrom",
-        "cleanup", "fullSizeBytes", "nativeTurnRef", "turnTokenUsage",
+        "cleanup", "fullSizeBytes", "nativeTurnRef", "turnTokenUsage", "captain", "promotedAt", "captainThread",
     )
 
     const val UNKNOWN = -1

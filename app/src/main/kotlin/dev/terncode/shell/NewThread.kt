@@ -86,6 +86,7 @@ private class NewThreadHost(
     }
 
     override fun canSend(): Boolean {
+        if ((source as? LiveNewThread)?.armed() == true) return false
         val canLaunch = canLaunch(source.state.value)
         val isReady = canLaunch && source.settle()
         if (!isReady) app.overlays?.toast(if (canLaunch) "A file cannot be sent. Remove it or pick it again" else "Choose a project")

@@ -36,6 +36,30 @@ internal object LocalCommands {
     fun commands(provider: List<SlashCommand>, fresh: Boolean): List<SlashCommand> =
         if (fresh) listOf(Clear) + provider.filter { it.name != Clear.name } else provider
 
+    fun captainOffered(backend: Backend, key: ThreadKey): Boolean =
+        CaptainOrders.isOn(backend.calls(key.environmentId)) && backend.inbox.shell(key)?.let(CaptainOrders::canBecome) == true
+
+    private val promoting: MutableSet<ThreadKey> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * Makes the thread a captain. `/captain` with more: [send] gets what is left of [message]. Until the thread is one, the words are on
+     * the disk, and they are back in the field as they were when it did not become one.
+     */
+    fun promote(backend: Backend, key: ThreadKey, message: OutgoingMessage? = null, send: (OutgoingMessage) -> Unit = {}) {
+        val kept = message?.let { KeptWord("captain-${it.id}", key, Drafts.key(key.environmentId, key.threadId), it.draft, WordsFrom.Unsent) }
+        scope.launch {
+            kept?.let { backend.words.put(it) }
+            val became = promoting.add(key) && try {
+                backend.makeCaptain(key)
+            } finally {
+                promoting -= key
+            }
+            if (!became) return@launch kept?.let { backend.words.ready(it.messageId) } ?: Unit
+            if (message != null) send(message.copy(draft = message.draft.copy(text = CaptainOrders.promptOf(message.text).orEmpty())))
+            kept?.let { backend.words.drop(it.messageId) }
+        }
+    }
+
     fun isClear(text: String): Boolean = CLEAR.matches(text.trim())
 
     /** The reason of `/feedback [reason]`, empty without one; null for any other text. */
@@ -46,6 +70,7 @@ internal object LocalCommands {
      * `/feedback [reason]` goes to OpenAI. Neither takes files; `/clear` takes no context either (T3 use-thread-composer-state.ts).
      */
     fun take(backend: Backend, key: ThreadKey, message: OutgoingMessage, freshOffered: Boolean, driver: String?, arm: () -> Unit): Boolean {
+        CaptainOrders.promptOf(message.text)?.let { if (it.isEmpty() && message.attachments.isEmpty() && captainOffered(backend, key)) return true.also { promote(backend, key) } }
         if (message.attachments.isNotEmpty()) return false
         if (freshOffered && isClear(message.text) && backend.contexts.chips(key).isEmpty()) return true.also { arm() }
         val reason = (if (driver == CODEX) feedback(message.text) else null) ?: return false

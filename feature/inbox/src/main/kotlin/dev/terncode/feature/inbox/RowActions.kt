@@ -149,6 +149,7 @@ internal class RowActions(
         // T3 has no Mark read: opening the thread reads it.
         if (row.marks.canMarkUnread && !row.place.unread) add(item("Mark unread", Icons.Mail) { source.dispatch(InboxAction.MarkUnread(row.key, true)) })
         own.title?.let(::add)
+        addAll(own.captain)
         (groups.threadItems(row, at) + own.organize).let { if (it.isNotEmpty()) add(under("Organize", Icons.Folder, at, it)) }
         if (own.handOff.isNotEmpty()) add(under("Hand off", Icons.Laptop, at, own.handOff))
         // T3's "Copy thread": its link, which T3's composers paste back as the thread's chip.

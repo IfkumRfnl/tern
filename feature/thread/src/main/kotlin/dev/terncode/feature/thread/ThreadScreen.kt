@@ -79,6 +79,15 @@ interface ThreadHost : dev.terncode.feature.thread.ui.HandoffNames {
     fun copyLink()
     fun rename()
 
+    /** The threads that this captain runs. */
+    fun openThreads() = Unit
+
+    /** The captain that runs this thread. */
+    fun openCaptain(captain: dev.terncode.feature.thread.model.CaptainBar) = Unit
+
+    /** Out of the hands of [captain]: the thread is the user's own again. */
+    fun leaveCaptain(captain: dev.terncode.feature.thread.model.CaptainBar) = Unit
+
     /** Of another machine: nothing can be done with it here. */
     val readOnly: Boolean get() = false
 

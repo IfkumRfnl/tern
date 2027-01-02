@@ -64,6 +64,8 @@ function Write-Settings {
   $cfg.providerInstances['ternFake'] = @{ driver = 'acpRegistry'; enabled = $true; displayName = 'Tern fake agent'
     config = @{ source = 'local'; commandPath = $Node; commandArgs = @('--max-old-space-size=96', "$TernRoot\tools\sandbox\fake-agent.mjs") } }
   $cfg.keepAwakeWhileAgentsWork = $false
+  # T3 Captains, a Labs setting: off, the server refuses them.
+  $cfg.captainsEnabled = $true
   # The demo scenes have workflows of their own (tools\sandbox\workflows).
   if ($Slot -eq 'demo') {
     $cfg.workflowsEnabled = $true

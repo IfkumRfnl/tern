@@ -597,6 +597,7 @@ class ComposerControl(
                 CommandDoes.Insert -> put(t, "/${s.command.name} ")
                 CommandDoes.OpenModels -> put(t, "").also { openModels() }
                 CommandDoes.FreshSession -> put(t, "").also { store.send(ComposerAction.FreshSession) }
+                CommandDoes.BeCaptain -> put(t, "").also { store.send(ComposerAction.BeCaptain) }
                 CommandDoes.AddSecret -> put(t, "").also { addSecret() }
                 CommandDoes.Fork -> if (attachments.isEmpty() && state.thread.context.isEmpty()) fork { put(t, "") } else overlays.toast("Remove the attachments first, then fork")
             }

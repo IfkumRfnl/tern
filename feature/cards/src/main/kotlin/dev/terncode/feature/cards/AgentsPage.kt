@@ -86,7 +86,7 @@ private fun LazyListScope.agents(theme: Theme, title: String, rows: List<AgentRo
     }
 }
 
-private fun dot(theme: Theme, tone: AgentTone): Color = when (tone) {
+internal fun dot(theme: Theme, tone: AgentTone): Color = when (tone) {
     AgentTone.Working -> theme.accent.base
     AgentTone.Waiting -> theme.status.warning
     AgentTone.Done -> theme.status.success
@@ -95,7 +95,7 @@ private fun dot(theme: Theme, tone: AgentTone): Color = when (tone) {
 }
 
 @Composable
-private fun Line(theme: Theme, dot: Color, title: String, about: String, detail: String, onOpen: (() -> Unit)?, end: @Composable () -> Unit = {}) {
+internal fun Line(theme: Theme, dot: Color, title: String, about: String, detail: String, onOpen: (() -> Unit)?, end: @Composable () -> Unit = {}) {
     Row(
         (if (onOpen == null) Modifier else Modifier.tap(theme, onClick = onOpen)).fillMaxWidth().defaultMinSize(minHeight = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,

@@ -13,6 +13,8 @@ class ThreadFacts(
     /** Archived or deleted. */
     val gone: Boolean = false,
     val lastVisitedAt: Long = 0,
+    /** A captain is always at work, and its row is where the user finds everything it runs: it is never put among the working. */
+    val isCaptain: Boolean = false,
 )
 
 /** What waits for the user: an approval (also a subagent's), a question asked at [questionAt], messages of guests. */
@@ -31,7 +33,7 @@ fun bucketOf(t: ThreadFacts, now: Long): Bucket? = when {
     t.shelf.snoozedUntil > now && !raisedHand(t) -> Bucket.Snoozed
     t.shelf.settled -> Bucket.Settled
     t.pending.any -> Bucket.NeedsYou
-    t.run.active -> Bucket.Working
+    t.run.active && !t.isCaptain -> Bucket.Working
     t.run.limited || unseenFailure(t) -> Bucket.NeedsYou
     else -> Bucket.Recent
 }

@@ -99,6 +99,7 @@ fun Composer(theme: Theme, control: ComposerControl, modifier: Modifier = Modifi
         OffersSlot(theme, control)
         AnswerBar(theme, control)
         if (control.state.thread.fresh) FreshSessionNotice(theme) { control.store.send(ComposerAction.KeepSession) }
+        if (control.state.thread.captain) CaptainDraftNotice(theme) { control.store.send(ComposerAction.StayOrdinary) }
         if (!control.state.isNew) ManagedModeNotice(theme, control)
         // T3 ThreadComposer: nothing can be sent until another model is chosen.
         if (control.state.models.modelRefused) {

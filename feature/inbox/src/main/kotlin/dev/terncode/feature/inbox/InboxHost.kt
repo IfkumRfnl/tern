@@ -36,12 +36,12 @@ sealed interface InboxTarget {
 /** A link the app knows what to do with: [title] says what, [kind] what it is. */
 data class PastedLink(val title: String, val kind: String)
 
-/** The app's part of a row's menu, each where T3 has it: [title] makes up a new one, [organize] moves it, [handOff] gives it away. */
+/** The app's part of a row's menu, each where T3 has it: [title] makes up a new one, [organize] moves it, [handOff] gives it away, [captain] makes it run others or go to one that does. */
 class ThreadMenu(
     val rename: MenuItem? = null, val title: MenuItem? = null, val organize: List<MenuItem> = emptyList(),
-    val handOff: List<MenuItem> = emptyList(), val autoSettle: MenuItem? = null,
+    val handOff: List<MenuItem> = emptyList(), val autoSettle: MenuItem? = null, val captain: List<MenuItem> = emptyList(),
 ) {
-    val all: List<MenuItem> get() = listOfNotNull(rename, title) + organize + handOff + listOfNotNull(autoSettle)
+    val all: List<MenuItem> get() = listOfNotNull(rename, title) + captain + organize + handOff + listOfNotNull(autoSettle)
 }
 
 /** The app shell, as the inbox sees it. */

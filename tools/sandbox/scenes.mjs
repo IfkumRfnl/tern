@@ -144,6 +144,16 @@ const SCENES = {
     f.close();
     return threadId;
   },
+  // A captain (T3's Labs setting, on in demo.ps1) that runs four threads: one works, one wants an approval, one asks, one is done.
+  async captain(client, projects) {
+    const threadId = await createThread(client, projects.harbour, 'Harbour captain', { captain: true });
+    const f = new Follower(client, threadId);
+    await send(client, threadId, 'Get the spring release of the harbour app ready.');
+    await f.until(() => f.subagents.size >= 4 && f.idle(), 'threads handed out', 45000);
+    await f.until(() => [...f.subagents.values()].some((s) => s.status === 'completed'), 'one thread done', 45000);
+    f.close();
+    return threadId;
+  },
   // A run that a usage limit ended. The fake agent cannot hit one, so its failure is made one in the demo server's own data;
   // the machine takes it from there as with a real one (UsageLimitRecoveryWorker.ts): it resets TERN_LIMIT_S seconds later
   // (240), and goes on by itself when asked to. TERN_LIMIT_S=0: the provider gave no reset.

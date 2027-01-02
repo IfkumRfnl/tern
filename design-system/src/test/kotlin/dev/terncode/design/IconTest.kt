@@ -21,8 +21,8 @@ class IconTest {
 
     @Test fun `every icon of the prototype is there and has the same path`() {
         assertEquals(78, wanted.size)
-        // Made after it: the microphone, compaction, T3's bubble of threads without a project, the goal's target, T3's Share on Android, T3's home filter, the marks of code and of alerts in a message, the keyboard, and two kinds of scripts.
-        val after = setOf(Icons.Mic, Icons.Compress, Icons.NoProject, Icons.Target, Icons.ShareNodes, Icons.Funnel, Icons.Speaker, Icons.Pause, Icons.Play, Icons.Code, Icons.Bulb, Icons.Notice, Icons.Caution, Icons.Keys, Icons.Flask, Icons.Bug)
+        // Made after it: the microphone, compaction, T3's bubble of threads without a project, the goal's target, T3's Share on Android, T3's home filter, the marks of code and of alerts in a message, the keyboard, two kinds of scripts, and a captain with its two states.
+        val after = setOf(Icons.Mic, Icons.Compress, Icons.NoProject, Icons.Target, Icons.ShareNodes, Icons.Funnel, Icons.Speaker, Icons.Pause, Icons.Play, Icons.Code, Icons.Bulb, Icons.Notice, Icons.Caution, Icons.Keys, Icons.Flask, Icons.Bug, Icons.Captain, Icons.Circling, Icons.Alert)
         assertEquals(78 + after.size, shapes.size)
         assertEquals(wanted, (shapes - after).map { tokens(it.data) }.toSet())
     }

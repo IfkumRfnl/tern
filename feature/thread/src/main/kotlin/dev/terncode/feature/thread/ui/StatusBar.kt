@@ -26,8 +26,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.terncode.design.components.Button
 import dev.terncode.design.components.Text
 import dev.terncode.design.icons.Icon
 import dev.terncode.design.icons.IconShape
@@ -40,6 +42,7 @@ import dev.terncode.design.tokens.Type
 import dev.terncode.design.tokens.tabular
 import dev.terncode.feature.thread.ThreadHost
 import dev.terncode.feature.thread.ThreadModel
+import dev.terncode.feature.thread.model.CaptainBar
 import dev.terncode.feature.thread.model.GoalBar
 import dev.terncode.feature.thread.model.GoalOrder
 import dev.terncode.feature.thread.view.ThreadAction
@@ -79,6 +82,7 @@ fun StatusBar(theme: Theme, model: ThreadModel, overlays: Overlays, host: Thread
             bars.connection != null -> Line(theme, Icons.Warning, theme.text.secondary, bars.connection, null, "Reconnect, ${bars.connection}", Icons.Refresh) { model.send(ThreadAction.Reconnect) }
             child != null -> Line(theme, Icons.Question, theme.accent.text, child.label, child.title, child.spoken, Icons.ChevronRight) { host.openMention(Target(TargetKind.THREAD, "t3-thread://v1/${child.threadId}", child.title)) }
             goal != null -> Goal(theme, goal, model, host.readOnly)
+            bars.captain != null -> RunBy(theme, bars.captain, host)
             extension != null -> Line(theme, Icons.Info, theme.text.secondary, extension.label, null, extension.label, null) { overlays.toast(extension.whole) }
         }
     }
@@ -98,6 +102,19 @@ private fun Line(theme: Theme, icon: IconShape, ink: Color, label: String, about
         if (about != null) Text(about, Type.labelL, theme.text.tertiary, Modifier.padding(start = 8.dp).weight(1f), maxLines = 1)
         if (end != null) Mark(end, theme.text.tertiary, 14.dp) else Spacer(Modifier.width(16.dp))
     }
+}
+
+/** T3 `CaptainWorkerBar`: whose thread it is, the way out of it, and the way to ask its captain: what is written here goes to the thread. */
+@Composable
+private fun RunBy(theme: Theme, bar: CaptainBar, host: ThreadHost) = Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Column(Modifier.weight(1f).padding(vertical = 8.dp).semantics(mergeDescendants = true) { }) {
+        Text(bar.title, CaptainName, theme.text.primary, maxLines = 1)
+        Text("Runs this thread", Type.labelM, theme.text.secondary, maxLines = 1)
+    }
+    if (bar.canLeave && !host.readOnly) Box(Modifier.defaultMinSize(minHeight = ROW).tap(theme, OrderPress, label = "Remove from captain") { host.leaveCaptain(bar) }.padding(horizontal = 8.dp), Alignment.Center) {
+        Text("Remove", Type.labelL, theme.text.secondary, maxLines = 1)
+    }
+    Button(theme, "Ask the captain", small = true) { host.openCaptain(bar) }
 }
 
 @Composable
@@ -134,3 +151,5 @@ private fun Goal(theme: Theme, bar: GoalBar, model: ThreadModel, readOnly: Boole
         }
     }
 }
+
+private val CaptainName = Type.labelL.copy(fontWeight = FontWeight.SemiBold)

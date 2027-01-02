@@ -68,6 +68,18 @@ class RowStatusesTest {
         assertEquals(ListStatus.Offline, RowStatuses.status(thread(awaited), none, RowLink(LinkPhase.Offline)), "background work it waits for")
     }
 
+    /** T3 captainRowStatus: the time between two turns of a captain counts from what the user asked for. */
+    @Test
+    fun `a captain between turns works while its threads do`() {
+        val captain = thread(""""status":"completed","latestRunId":"r","latestUserMessageAt":"2026-06-02T00:00:00.000Z","latestRunCompletedAt":"2026-06-02T00:05:00.000Z","lastVisitedAt":"2026-06-03T00:00:00.000Z"""")
+        fun worker(more: String) = thread(""""status":"running","latestRunId":"w","activeRunId":"w","latestRunStartedAt":"2026-06-02T00:03:00.000Z"$more""")
+        val asked = Instant.parse("2026-06-02T00:00:00.000Z").toEpochMilli()
+        assertEquals(RowStatus(RowStatusKind.Working, asked), RowStatuses.of(captain, none, captainSince = RowStatuses.captainSince(captain, listOf(worker("")))))
+        val waits = worker(""","pendingRuntimeRequest":{"id":"q","kind":"command"}""")
+        assertNull(RowStatuses.captainSince(captain, listOf(waits)), "it waits for the user")
+        assertNull(RowStatuses.of(captain, none))
+    }
+
     @Test
     fun `a parent whose delegated task works elsewhere is working, unless its own state outranks it`() {
         val idle = thread(""""status":"completed","latestRunId":"r","latestRunCompletedAt":"2026-06-02T00:00:00.000Z"""")

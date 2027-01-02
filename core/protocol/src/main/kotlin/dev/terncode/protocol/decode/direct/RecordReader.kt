@@ -68,6 +68,7 @@ internal object RecordReader {
             Keys.TAGS -> tags = r.list { r.string() }
             Keys.OPENS -> opens = r.rawOrNull()
             Keys.TITLE_REGENERATION -> titleRegeneration = r.rawOrNull()
+            Keys.CAPTAIN -> captain = captain(r)
             Keys.ROLLBACK_REQUEST_ID -> rollbackRequestId = r.idOrNull()
             else -> return false
         }

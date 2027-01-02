@@ -124,7 +124,7 @@ class Grants private constructor(
             for (m in listOf("workspace.approveLayoutCommands", "workflows.saveDefinition", "workflows.deleteDefinition")) put(m, TERMINAL_OPERATE)
             for (m in listOf("pullRequests.generateReviewGuide", "projects.createFromThread", "threads.moveWorkspace", "server.prepareTriage", "scheduledTasks.upsert", "scheduledTasks.setEnabled",
                 "scheduledTasks.delete", "scheduledTasks.runNow", "scheduledTasks.rotateWebhookToken", "orchestration.stopWorkflow", "workflows.answer", "workflows.resume", "workflows.cancel",
-                "orchestration.forceStopThread", "threadHandoff.start", "threadHandoff.cancel", "threadHandoff.adopt", "agentFeedback.answerRequest", "secrets.storePasted", "homeWidgets.delete", "homeWidgets.applyEdits")) put(m, OPERATE)
+                "orchestration.forceStopThread", "threadHandoff.start", "threadHandoff.cancel", "threadHandoff.adopt", "captains.moveLinkedThread", "agentFeedback.answerRequest", "secrets.storePasted", "homeWidgets.delete", "homeWidgets.applyEdits")) put(m, OPERATE)
             for (m in listOf("guestShare.create", "peerLinks.link", "peerLinks.unlink", "peerLinks.answerRequest", "peerLinks.pairClient", "peerLinks.pairLink")) put(m, ACCESS_WRITE)
         }
     }

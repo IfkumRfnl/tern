@@ -157,7 +157,13 @@ data class RowMarks(
     val pulls: List<String> = emptyList(),
     /** Null when its agent's logo says enough. */
     val badge: ProviderBadge? = null,
+    /** Set for a T3 captain. */
+    val captain: CaptainMark? = null,
 )
+
+/** [hasLine]: the line under its title is its own, where its work stands. [working]: how many of its threads work, where the line does not say so. */
+@Immutable
+data class CaptainMark(val hasLine: Boolean = false, val working: Int = 0)
 
 /**
  * One row of the inbox: only what the list draws and sorts by, no thread content (the narrow columns of PLAN.md 2.14
@@ -200,8 +206,8 @@ class InboxRow(
         else -> false
     }
 
-    /** Waiting, or read with nothing new: its title is not set in medium (T3 `shouldRecedeThreadListRow`, without the rows at work). */
-    val recedes: Boolean get() = !atWork && (busy || (status == null || status.kind == RowStatusKind.Approval) && !place.unread)
+    /** Waiting, or read with nothing new: its title is not set in medium (T3 `shouldRecedeThreadListRow`, without the rows at work). A captain stays clear. */
+    val recedes: Boolean get() = marks.captain == null && !atWork && (busy || (status == null || status.kind == RowStatusKind.Approval) && !place.unread)
 
     /** Read with nothing new: its title is muted too. */
     val titleMuted: Boolean get() = status == null && recedes && !busy && !syncing && !marks.queued

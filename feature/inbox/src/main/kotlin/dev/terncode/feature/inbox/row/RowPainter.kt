@@ -81,6 +81,7 @@ internal class RowPainter(val theme: Theme, val style: RowStyle) {
         val meta = theme.text.tertiary
         when (p.kind) {
             Piece.Kind.ProjectIcon -> icon(scope, shape, p, x)
+            Piece.Kind.Captain -> labelled(scope, p, x, Icons.Agents, style.pullIcon, 12.dp, style.pullGap, inks.pull, meta)
             Piece.Kind.Title -> {
                 val ink = if (shape.slim || row.recedes) inks.titleSlim else inks.title
                 val color = if (shape.slim || row.titleMuted) theme.text.secondary else theme.text.primary

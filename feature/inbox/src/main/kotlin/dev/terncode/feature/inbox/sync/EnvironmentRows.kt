@@ -5,10 +5,10 @@ import dev.terncode.feature.inbox.model.InboxRow
 import dev.terncode.feature.inbox.model.LinkPhase
 import dev.terncode.feature.inbox.model.ProviderBadge
 import dev.terncode.feature.inbox.model.PullState
-import dev.terncode.feature.inbox.model.RowPlace
-import dev.terncode.feature.inbox.model.RowPull
 import dev.terncode.feature.inbox.model.RowGroup
+import dev.terncode.feature.inbox.model.RowPlace
 import dev.terncode.feature.inbox.model.RowProject
+import dev.terncode.feature.inbox.model.RowPull
 import dev.terncode.feature.inbox.model.RowTime
 import dev.terncode.feature.inbox.model.ThreadKey
 import dev.terncode.feature.inbox.model.sortKey
@@ -53,6 +53,7 @@ class EnvironmentRows(val environmentId: String, private val driver: (instanceId
     /** Threads with a message of this phone that waits to be sent. */
     private val queued = HashSet<String>()
     private val remote = HashSet<String>()
+    private var captains: Map<String, CaptainWork> = emptyMap()
 
     /** The rows the store had, as they were stored: [link] is laid over them while they stand. */
     private val stored = HashMap<String, InboxRow>()
@@ -134,6 +135,14 @@ class EnvironmentRows(val environmentId: String, private val driver: (instanceId
         val touched = (ids - remote) + (remote - ids)
         remote.clear()
         remote += ids
+        touched.forEach(::remake)
+    }
+
+    /** What the threads of this machine's captains do and need, on any machine ([CaptainWatch]). */
+    fun captains(next: Map<String, CaptainWork>) {
+        if (next == captains) return
+        val touched = (next.keys + captains.keys).filter { next[it] != captains[it] }
+        captains = next
         touched.forEach(::remake)
     }
 
@@ -226,7 +235,7 @@ class EnvironmentRows(val environmentId: String, private val driver: (instanceId
     private fun make(t: ShellThread, before: InboxRow?) {
         val project = projectsById[t.projectId] ?: RowProject(environmentId, t.projectId, "", "?", 0)
         val working = t.id in remote && !RowStatuses.ownsState(t)
-        val extras = RowExtras(texts[t.id], asksOf(t.id), troubles[t.id], answers[t.id], RowLink(link, working), t.id in queued)
+        val extras = RowExtras(texts[t.id], asksOf(t.id), troubles[t.id], answers[t.id], RowLink(link, working), t.id in queued, captains[t.id])
         val made = ShellRows.row(environmentId, t, project, now(), extras, driver)
         val dressed = made?.let { dressed(t, it) }
         val row = if (dressed == null) null else edits[t.id].let { if (it == null) dressed else edited(dressed, it) }

@@ -31,6 +31,11 @@ object Icons {
 
     /** A goal: rings round a point. Tern's own, made after the prototype. */
     val Target = IconShape("M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16ZM12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM12 11.5a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Z")
+    /** A captain: a stack, as T3's phone app has it. Drawn for this app. */
+    val Captain = IconShape("M12 3.5 19.5 7.3 12 11.1 4.5 7.3ZM4.5 12 12 15.8 19.5 12M4.5 16.6 12 20.4 19.5 16.6")
+    /** At work, with nothing to say of how far. */
+    val Circling = IconShape("M19.79 10.2A8 8 0 0 1 19.79 13.8M18.78 16.24A8 8 0 0 1 16.24 18.78M13.8 19.79A8 8 0 0 1 10.2 19.79M7.76 18.78A8 8 0 0 1 5.22 16.24M4.21 13.8A8 8 0 0 1 4.21 10.2M5.22 7.76A8 8 0 0 1 7.76 5.22M10.2 4.21A8 8 0 0 1 13.8 4.21M16.24 5.22A8 8 0 0 1 18.78 7.76")
+    val Alert = IconShape("M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16ZM12 8v4.7M12 15.8h.01")
     val Workflow = IconShape("M4.5 4.5h6v6h-6ZM13.5 13.5h6v6h-6ZM7.5 10.5V14a2.5 2.5 0 0 0 2.5 2.5h3.5")
     val Plus = IconShape("M12 5v14M5 12h14")
     val ArrowUp = IconShape("M12 19V5.5M5.5 11.5 12 5l6.5 6.5")

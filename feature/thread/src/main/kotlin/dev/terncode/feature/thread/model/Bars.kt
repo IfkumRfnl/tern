@@ -21,9 +21,16 @@ data class ThreadBars(
     val connection: String? = null,
     /** A Pi extension's statuses (T3 `extensionStatus`), when nothing else has the place. */
     val extension: ExtensionBar? = null,
+    /** The captain that runs this thread, when nothing else has the place. */
+    val captain: CaptainBar? = null,
+    /** The thread is a captain: its agents are threads, with a page of their own. */
+    val isCaptain: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = child == null && goal == null && connection == null && extension == null
+    val isEmpty: Boolean get() = child == null && goal == null && connection == null && extension == null && captain == null
 }
+
+/** [canLeave]: the user may take the thread back from it. */
+data class CaptainBar(val environmentId: String, val threadId: String, val title: String, val canLeave: Boolean)
 
 /** "Pi · a · b"; [whole] each status in a paragraph of its own, for the tap. */
 data class ExtensionBar(val label: String, val whole: String) {
@@ -54,12 +61,13 @@ class BarInputs(
     val roster: List<AgentCard>,
     val connection: String? = null,
     val extension: ExtensionBar? = null,
+    val captain: CaptainBar? = null,
 )
 
 object Bars {
     /**
      * One status at most, as T3 chooses it: the connection, Stop, then the thread's own request, then a child that asks,
-     * then the goal, then a Pi extension's.
+     * then the goal, then a Pi extension's, then the captain that runs the thread.
      */
     fun of(input: BarInputs): ThreadBars {
         if (input.connection != null) return ThreadBars(agents = input.agents, roster = input.roster, asking = input.asking, connection = input.connection)
@@ -70,6 +78,7 @@ object Bars {
             GoalBar(words, Goals.orders(words, input.driver, input.busy))
         }
         val extension = if (quiet || child != null || goal != null) null else input.extension
-        return ThreadBars(child, goal, input.agents, input.roster, input.asking, extension = extension)
+        val captain = if (quiet || child != null || goal != null || extension != null) null else input.captain
+        return ThreadBars(child, goal, input.agents, input.roster, input.asking, extension = extension, captain = captain)
     }
 }

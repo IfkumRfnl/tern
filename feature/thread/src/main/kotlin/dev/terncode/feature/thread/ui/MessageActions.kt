@@ -25,26 +25,27 @@ import dev.terncode.design.overlay.Overlays
 import dev.terncode.design.tokens.Theme
 import dev.terncode.feature.thread.ThreadHost
 import dev.terncode.feature.thread.ThreadModel
-import dev.terncode.feature.thread.model.ArtifactTemplates
 import dev.terncode.feature.thread.model.ActsBlock
-import dev.terncode.feature.thread.model.BlockKey
-import dev.terncode.feature.thread.model.SpokenPlaces
 import dev.terncode.feature.thread.model.AgentBlock
 import dev.terncode.feature.thread.model.AgentCard
+import dev.terncode.feature.thread.model.ArtifactTemplates
 import dev.terncode.feature.thread.model.AttachmentsBlock
-import dev.terncode.feature.thread.model.ViewedBlock
+import dev.terncode.feature.thread.model.BlockKey
+import dev.terncode.feature.thread.model.Citations
 import dev.terncode.feature.thread.model.CodeBlock
 import dev.terncode.feature.thread.model.CodeInfo
-import dev.terncode.feature.thread.model.Citations
 import dev.terncode.feature.thread.model.Entry
 import dev.terncode.feature.thread.model.EntryKind
 import dev.terncode.feature.thread.model.FoldBlock
 import dev.terncode.feature.thread.model.MoreBlock
-import dev.terncode.feature.thread.model.SenderBlock
 import dev.terncode.feature.thread.model.NoteBlock
 import dev.terncode.feature.thread.model.PageRef
 import dev.terncode.feature.thread.model.RBlock
+import dev.terncode.feature.thread.model.SenderBlock
+import dev.terncode.feature.thread.model.SpokenPlaces
+import dev.terncode.feature.thread.model.StatusLine
 import dev.terncode.feature.thread.model.TextBlock
+import dev.terncode.feature.thread.model.ViewedBlock
 import dev.terncode.feature.thread.view.AttachmentMark
 import dev.terncode.feature.thread.view.ThreadAction
 import dev.terncode.markdown.CodeKind
@@ -243,7 +244,8 @@ internal class MessageActions(private val model: ThreadModel, private val overla
         val delete = host.deleteSideChat
         val bars = model.source.frame.value.bars
         val items = buildList {
-            if (bars.roster.isNotEmpty()) add(MenuItem.Action("Agents", Icons.Agents, bars.agents?.spoken) { overlays.openAgents(model, host) })
+            if (bars.isCaptain) add(MenuItem.Action("Threads", Icons.Threads, bars.lines.firstOrNull { it.key == StatusLine.CAPTAIN }?.label) { host.openThreads() })
+            else if (bars.roster.isNotEmpty()) add(MenuItem.Action("Agents", Icons.Agents, bars.agents?.spoken) { overlays.openAgents(model, host) })
             add(MenuItem.Action("Rename", Icons.Pencil) { host.rename() })
             val own = if (delete == null) host.triage(at.bounds(), done) else null
             if (own != null) addAll(own)
