@@ -356,7 +356,7 @@ private class ScreenHost(
         val backend = app.phone?.backend ?: return later("Attachments")
         app.overlays?.toast("Fetching the file…")
         app.scope.launch {
-            val here = backend.staying { backend.files.attachment(to.environmentId, file.id, file.name) { app.overlays?.toast(it) } }
+            val here = backend.staying(to.environmentId) { backend.files.attachment(to.environmentId, file.id, file.name) { app.overlays?.toast(it) } }
             if (here != null) app.stack.push(FilesFeature.local(here))
         }
     }

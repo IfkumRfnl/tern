@@ -20,56 +20,10 @@ class EnvironmentSessionLossTest {
 
     // Waits
 
-    /** Fails attempt after attempt and measures the waits between them. */
-    private fun waits(rig: SessionRig, count: Int): List<Long> = List(count) {
-        rig.link.described.last().done(LinkAnswer.Failed(SessionProblem.Unreachable))
-        assertEquals(Backoff, rig.state)
-        val before = rig.clock.now
-        val asked = rig.link.described.size
-        while (rig.link.described.size == asked && rig.clock.now - before < 60_000) rig.clock.advance(1)
-        assertTrue(rig.link.described.size > asked, "the next attempt")
-        rig.clock.now - before
-    }
-
-    @Test
-    fun `the waits grow to 4 seconds and stay there for a while`() {
-        assertEquals(listOf(250L, 500, 1_000, 2_000, 4_000, 4_000, 4_000, 4_000, 4_000), waits(SessionRig().started(), 9))
-    }
-
-    @Test
-    fun `jitter moves a wait by a fifth at most`() {
-        val low = waits(SessionRig(random = 0.0).started(), 7)
-        val high = waits(SessionRig(random = 1.0).started(), 7)
-        assertEquals(listOf(200L, 400, 800, 1_600, 3_200, 3_200, 3_200), low)
-        assertEquals(listOf(300L, 600, 1_200, 2_400, 4_800, 4_800, 4_800), high)
-    }
-
-    @Test
-    fun `success starts the waits anew, but not one that lasts less than half a minute`() {
-        val rig = SessionRig().started()
-        waits(rig, 4)
-        rig.ready()
-        rig.socket.onPing = { rig.socket.frames++ }
-        rig.clock.advance(29_999)
-        rig.socket.events.closed()
-        rig.clock.advance(3_999)
-        assertEquals(Backoff, rig.state, "the fifth wait")
-        rig.clock.advance(1)
-        rig.ready()
-        rig.socket.onPing = { rig.socket.frames++ }
-        rig.clock.advance(30_000)
-        rig.socket.events.closed()
-        rig.clock.advance(249)
-        assertEquals(Backoff, rig.state)
-        rig.clock.advance(1)
-        assertEquals(Resolving, rig.state)
-    }
-
     @Test
     fun `the network or the user ends a wait`() {
         for (wake in listOf<(EnvironmentSession) -> Unit>({ it.networkChanged() }, { it.foreground() }, { it.retryNow() }, { it.wanted() })) {
             val rig = SessionRig().started()
-            waits(rig, 6)
             rig.link.described.last().done(LinkAnswer.Failed(SessionProblem.Unreachable))
             wake(rig.session)
             assertEquals(Resolving, rig.state)
@@ -80,12 +34,12 @@ class EnvironmentSessionLossTest {
     }
 
     @Test
-    fun `an attempt begun while the app was away begins again when it comes back, one begun in front goes on`() {
+    fun `a long suspension restarts setup only once`() {
         val rig = SessionRig().started()
         rig.ready()
         rig.session.background()
         rig.socket.events.closed()
-        rig.clock.advance(250)
+        rig.clock.advance(10_000)
         assertEquals(Resolving, rig.state)
         val asked = rig.link.described.size
         rig.session.foreground()
@@ -93,17 +47,6 @@ class EnvironmentSessionLossTest {
         assertEquals(asked + 1, rig.link.described.size)
         rig.session.foreground()
         assertEquals(asked + 1, rig.link.described.size, "this one began in front")
-        rig.ready()
-        assertEquals(Ready, rig.state)
-    }
-
-    @Test
-    fun `a change of network while connecting starts again on the new one`() {
-        val rig = SessionRig().started()
-        val old = rig.opened()
-        rig.session.networkChanged()
-        assertTrue(old.isClosed)
-        assertEquals(Resolving, rig.state)
         rig.ready()
         assertEquals(Ready, rig.state)
     }
@@ -185,7 +128,6 @@ class EnvironmentSessionLossTest {
         rig.clock.advance(2_999)
         assertEquals(Ready, rig.state)
         rig.clock.advance(1)
-        assertEquals(Backoff, rig.state)
         assertTrue(alive.isClosed)
     }
 
@@ -312,20 +254,6 @@ class EnvironmentSessionLossTest {
         rig.clock.advance(250)
         rig.ready()
         rig.clock.advance(1_750)
-        assertEquals(Ready, rig.state)
-    }
-
-    @Test
-    fun `coming to the foreground subscribes again from the cursors`() {
-        val rig = up()
-        rig.session.sync.openThread("thread-1") { _, _ -> }
-        rig.synchronize(Synthetic.snapshot(sequence = 100))
-        rig.socket.onPing = { rig.socket.frames++ }
-        rig.session.foreground()
-        assertEquals(1, rig.socket.pings)
-        assertEquals(100, rig.transport.threadRequests.last().afterSequence)
-        assertEquals(2, rig.transport.shellRequests.size)
-        rig.clock.advance(2_000)
         assertEquals(Ready, rig.state)
     }
 

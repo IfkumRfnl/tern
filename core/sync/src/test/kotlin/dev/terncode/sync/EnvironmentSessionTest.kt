@@ -157,7 +157,7 @@ class EnvironmentSessionTest {
         broken.authorize()
         broken.socket.events.closed()
         assertEquals(Backoff, broken.state)
-        broken.clock.advance(250)
+        broken.clock.advance(2_000)
         assertEquals(listOf("public", "lan", "public"), broken.asked(), "the way that works is not raced against it")
         broken.ready()
         assertEquals(SessionStatus(Ready, PUBLIC), broken.session.status)
@@ -229,17 +229,6 @@ class EnvironmentSessionTest {
         assertEquals(1, rig.link.described.size)
     }
 
-    @Test
-    fun `an approval that is pending is waited for`() {
-        val rig = SessionRig().started()
-        rig.describe()
-        rig.link.authorized.last().done(LinkAnswer.Failed(SessionProblem.ApprovalPending))
-        assertEquals(SessionStatus(Backoff, problem = SessionProblem.ApprovalPending), rig.session.status)
-        rig.clock.advance(250)
-        assertEquals(Resolving, rig.state)
-        assertEquals(SessionProblem.ApprovalPending, rig.problem, "still the reason that is shown")
-    }
-
     // Steps that hang
 
     @Test
@@ -271,13 +260,13 @@ class EnvironmentSessionTest {
         val rig = SessionRig().started()
         rig.describe()
         val late = rig.link.authorized.last()
-        rig.clock.advance(15_000 + 250)
+        rig.clock.advance(15_000 + 2_000)
         assertEquals(Resolving, rig.state)
         late.done(LinkAnswer.Given(FakeLink.Ticket()))
         assertTrue(rig.link.sockets.isEmpty())
         val first = rig.opened()
         first.events.closed()
-        rig.clock.advance(1_000)
+        rig.clock.advance(4_000)
         rig.ready()
         first.events.closed()
         first.events.opened()

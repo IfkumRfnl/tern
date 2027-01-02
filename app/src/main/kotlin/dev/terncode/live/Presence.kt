@@ -33,8 +33,10 @@ internal class NetworkWatch<N : Any>(first: N?) {
     fun available(network: N): Boolean = (network != now).also { now = network }
 
     @Synchronized
-    fun lost(network: N) {
-        if (now == network) now = null
+    fun lost(network: N): Boolean {
+        if (now != network) return false
+        now = null
+        return true
     }
 }
 

@@ -641,6 +641,10 @@ internal class AttachDesk(private val ports: AttachPorts) : MachineWatcher {
 
     // Uploads
 
+    fun needsConnection(environment: String): Boolean = synchronized(lock) {
+        items.any { it.job?.environmentId == environment || (isWaiting(it) && place(it) == environment) }
+    }
+
     override fun status(machine: Machine) {
         synchronized(lock) {
             if (!machine.isOnline) {

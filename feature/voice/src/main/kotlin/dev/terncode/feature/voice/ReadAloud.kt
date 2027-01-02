@@ -46,6 +46,7 @@ class ReadAloud(
     /** The microphone is on. */
     private val isListening: () -> Boolean,
     private val tell: (String) -> Unit,
+    private val usingMachine: (String?) -> Unit,
 ) {
     private var current: Reading? by mutableStateOf(null)
     val now: Reading? get() = current
@@ -58,6 +59,7 @@ class ReadAloud(
     private var reader: Reader? = null
     private var work: Job? = null
     private var inBackground = true
+    private var backgroundMachine: String? = null
     private val focus = SoundFocus(context, ::pause)
     private val catalogs = HashMap<String, VoiceCatalog>()
 
@@ -69,6 +71,7 @@ class ReadAloud(
 
     private fun set(r: Reading) {
         current = r
+        usingMachine(backgroundMachine.takeUnless { r.step == AloudStep.Paused })
         AloudService.changed(this)
     }
 
@@ -95,8 +98,9 @@ class ReadAloud(
         stop()
         if (!c.isOn) return
         if (isListening()) return tell("Finish recording before reading aloud.")
-        set(Reading(place, id, AloudStep.Loading, c.speed))
         inBackground = c.inBackground
+        backgroundMachine = c.environmentId.takeIf { inBackground && c.needsMachine }
+        set(Reading(place, id, AloudStep.Loading, c.speed))
         if (inBackground) AloudService.begin(context, this)
         (context.applicationContext as Application).registerActivityLifecycleCallbacks(front)
         work = scope.launch {
@@ -186,6 +190,8 @@ class ReadAloud(
     fun stop() {
         if (now == null) return
         current = null
+        backgroundMachine = null
+        usingMachine(null)
         said = null
         word = null
         AloudService.end(context)

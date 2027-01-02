@@ -154,6 +154,7 @@ internal class Machine(record: EnvironmentRecord, private val lane: Executor, pr
     /** What is stored now counts from here on: a connection over a route that is not the machine's any more ends. [isOpen]: somebody looks. Sync thread. */
     fun renew(next: EnvironmentRecord, isOpen: Boolean = true) {
         require(next.id == id) { "another machine" }
+        val previous = record
         record = next
         val routes = routes()
         val used = status.route
@@ -163,7 +164,12 @@ internal class Machine(record: EnvironmentRecord, private val lane: Executor, pr
             wires.uploads?.stop()
             // Without a way it says so.
             if (record.isEnabled) session.start()
-        } else if (!isIdle) session.retryNow() else if (isOpen && record.isEnabled) session.start()
+        } else if (isIdle) {
+            if (isOpen && record.isEnabled) session.start()
+        } else if (previous.routesJson != next.routesJson) {
+            session.routesChanged()
+            session.wanted()
+        }
     }
 
     private fun nextId(prefix: String): String {
@@ -181,6 +187,17 @@ internal class Machine(record: EnvironmentRecord, private val lane: Executor, pr
     fun foreground() = session.foreground()
 
     fun networkChanged() = session.networkChanged()
+
+    fun networkLost() = session.networkLost()
+
+    fun backgroundUse(active: Boolean) = session.backgroundUse(active)
+
+    fun hasPendingSend(): Boolean = session.sync.commands().any {
+        when (session.sync.status(it)) {
+            OutboxStatus.Queued, OutboxStatus.InFlight, OutboxStatus.Unknown -> true
+            else -> false
+        }
+    }
 
     /** The user asks. */
     fun retryNow() {

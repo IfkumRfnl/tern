@@ -95,7 +95,7 @@ class AppModel internal constructor(source: InboxSource, internal val phone: Pho
         val backend = phone?.backend ?: return null
         return reads ?: ReadAloud(
             context.applicationContext, scope, { id -> backend.machine(id)?.let { backend.calls(id) } }, { AloudChoices.decode(backend.prefs.prefs.value.readAloud) },
-            { listening?.state?.value?.isOn == true }, { overlays?.toast(it) },
+            { listening?.state?.value?.isOn == true }, { overlays?.toast(it) }, backend::speaking,
         ).also { reads = it }
     }
 
@@ -271,7 +271,7 @@ class AppModel internal constructor(source: InboxSource, internal val phone: Pho
                 synchronized(this) { if (made == null) made = model }
                 ready.countDown()
                 // For a broadcast of the home screen's widgets alone no machine is asked: they are drawn from what is kept.
-                if (isWanted || phone.staysConnected) phone.connect()
+                if (isWanted || phone.staysConnected) phone.connect(background = !isWanted)
                 model
             }
             InboxStart.warm(app, model.inbox.source)

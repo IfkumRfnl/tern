@@ -135,6 +135,8 @@ internal class Backend(private val ports: BackendPorts) {
     private val user: UserStore by userFile
     @Volatile
     private var isForeground = true
+    @Volatile
+    private var offline = false
 
     /** The user wants to be notified: the connections stay while the app is away ([AwayWatch]). */
     @Volatile
@@ -144,14 +146,39 @@ internal class Backend(private val ports: BackendPorts) {
     /** Files that come to be saved or shared. */
     @Volatile
     private var keeping = 0
+    private val transfers = ConcurrentHashMap<String, Int>()
+    @Volatile
+    private var speaker: String? = null
+
+    fun speaking(id: String?) {
+        val old = speaker
+        speaker = id
+        if (old != id) {
+            old?.let(::workChanged)
+            id?.let(::workChanged)
+        }
+    }
+
+    private fun workChanged(id: String) {
+        if (!isForeground) machines[id]?.let { m -> m.post { if (!isForeground) updateUse(m) } }
+    }
+
+    private fun updateUse(m: Machine) {
+        val active = m.id == speaker || transfers.containsKey(m.id) || attachments.needsConnection(m.id) || m.hasPendingSend()
+        if (!active && isToRest && !isAwake) m.stop()
+        m.backgroundUse(active)
+        if (active && m.status.state == SessionState.Idle && m.record.isEnabled) m.start()
+    }
 
     /** The connections stay for [work], also when the user looks at something else meanwhile. Main thread. */
-    suspend fun <T> staying(work: suspend () -> T): T = withContext(Dispatchers.Main.immediate) {
+    suspend fun <T> staying(id: String?, work: suspend () -> T): T = withContext(Dispatchers.Main.immediate) {
         keeping++
+        if (id != null && transfers.merge(id, 1, Int::plus) == 1) workChanged(id)
         try {
             work()
         } finally {
             keeping--
+            if (id != null && transfers.computeIfPresent(id) { _, n -> (n - 1).takeIf { it > 0 } } == null) workChanged(id)
             if (isToRest) rest()
         }
     }
@@ -305,6 +332,7 @@ internal class Backend(private val ports: BackendPorts) {
         choices.load()
         words.load()
         attachments.load()
+        attachments.observe { if (!isForeground) machines.keys.forEach(::workChanged) }
         unsent.start()
         // The decoders' first use costs more than any later one: before the first real value, and not in its way.
         engine.decode.execute {
@@ -443,7 +471,14 @@ internal class Backend(private val ports: BackendPorts) {
         machine.watch(stars)
         choices.observe { machine.post { stars.tell(machine) } }
         inbox.attach(machine, here)
-        machine.post { if (isAwake) machine.start() }
+        machine.post {
+            if (offline) machine.networkLost()
+            if (!isForeground) {
+                machine.background()
+                updateUse(machine)
+            }
+            if (isAwake) machine.start()
+        }
     }
 
     /** Words that were being taken back when the process before this one ended: the outbox, as it was read, says whether it let go of them. Nothing has been sent yet. */
@@ -458,11 +493,13 @@ internal class Backend(private val ports: BackendPorts) {
 
     /** Keeps what the cache's rows and the next start need of a machine. */
     private inner class Keeper(private val file: WholeFile) : MachineWatcher {
+        override fun command(machine: Machine, threadId: String, commandId: String) = workChanged(machine.id)
+
         fun read(machine: Machine) = file.read { it.text() }?.let { machine.configured(it, isKept = true) }
 
         override fun status(machine: Machine) {
             Evidence.note("session") { mapOf("machine" to hashOf(machine.id), "state" to machine.status.state, "problem" to (machine.status.problem ?: "none")) }
-            if (connects && isAwake && (machine.status.problem == SessionProblem.Unreachable || machine.status.problem == SessionProblem.OtherMachine) && machine.hasConnect) engineIo { quietly { connect.lookAgain() } }
+            if (!offline && connects && isAwake && (machine.status.problem == SessionProblem.Unreachable || machine.status.problem == SessionProblem.OtherMachine) && machine.hasConnect) engineIo { quietly { connect.lookAgain() } }
         }
 
         override fun catalog(machine: Machine) {
@@ -641,27 +678,38 @@ internal class Backend(private val ports: BackendPorts) {
     private fun wake() {
         if (!isForeground) return
         for (m in machines.values) m.post {
-            if (m.status.state == SessionState.Idle) m.start() else m.foreground()
+            m.foreground()
+            if (m.status.state == SessionState.Idle) m.start()
         }
     }
 
     /** The user looks at something else: what waits is written. */
-    fun background(screen: LaunchScreen) {
+    fun background(screen: LaunchScreen? = null) {
         isForeground = false
         front.value = false
         leftAt = System.nanoTime()
-        cache.saveLaunch(screen)
-        for (m in machines.values) m.post { m.background() }
+        if (screen != null) cache.saveLaunch(screen)
+        for (m in machines.values) m.post {
+            m.background()
+            updateUse(m)
+        }
     }
 
-    /** It has been in the background for a while: nothing is left open. */
+    /** Release idle sockets after the grace period. Work in progress keeps its own machine. */
     fun rest() {
-        isToRest = isAwake && !isForeground
+        isToRest = !isForeground
         if (isAwake) return
-        for (m in machines.values) m.post { if (!isAwake) m.stop() }
+        for (m in machines.values) m.post { if (!isAwake) updateUse(m) }
+    }
+
+    fun networkLost() {
+        offline = true
+        for (m in machines.values) m.post { m.networkLost() }
     }
 
     fun networkChanged() {
+        offline = false
+        for (m in machines.values) m.post { m.networkChanged() }
         if (!synchronized(gate) { isStarted }) return
         engine.networkChanged()
         connectHttp?.let { engineIo(it::networkChanged) }
@@ -670,7 +718,6 @@ internal class Backend(private val ports: BackendPorts) {
             engineIo { quietly { if (user.secretKeys(StoredAccounts.PREFIX).isNotEmpty()) connect.lookAgain() } }
             account.reconnected()
         }
-        for (m in machines.values) m.post { m.networkChanged() }
     }
 
     // For the screens

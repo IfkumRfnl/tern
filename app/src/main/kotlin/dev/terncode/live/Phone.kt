@@ -46,7 +46,8 @@ internal class Phone(private val app: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private val files = AndroidStoreFiles(app)
     private val keys by lazy { PhoneKeys(app) }
-    private val isStarted = AtomicBoolean()
+    private var isStarted = false
+    private var startedInBackground = false
 
     val backend = Backend(
         BackendPorts(
@@ -126,17 +127,28 @@ internal class Phone(private val app: Context) {
      * As soon as the cache is read, before the first frame: the network is what the user waits for, and most of a connection
      * is waiting for the other end (measured 2026-12-02: 0.38 s were lost when it began after the first frame).
      */
-    fun connect() {
-        if (!isStarted.compareAndSet(false, true)) return
+    @Synchronized
+    fun connect(background: Boolean = false) {
+        if (!background && startedInBackground) {
+            startedInBackground = false
+            backend.foreground()
+        }
+        if (isStarted) return
+        isStarted = true
+        if (background) {
+            startedInBackground = true
+            backend.stays = staysConnected
+            backend.background()
+        }
         readAhead()
         Thread({
             traceSection("tern start") {
+                watchNetwork()
                 try {
                     backend.start()
                 } catch (e: Exception) {
                     Log.w(TAG, "start: ${e.javaClass.name}")
                 }
-                watchNetwork()
                 watch.follow()
             }
             Evidence.note("started")
@@ -210,15 +222,21 @@ internal class Phone(private val app: Context) {
     private fun watchNetwork() {
         val manager = app.getSystemService(ConnectivityManager::class.java) ?: return
         try {
-            val watch = NetworkWatch(manager.activeNetwork)
+            val first = manager.activeNetwork
+            val watch = NetworkWatch(first)
+            if (first == null) backend.networkLost()
             manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     if (watch.available(network)) backend.networkChanged()
                 }
 
-                override fun onLost(network: Network) = watch.lost(network)
+                override fun onLost(network: Network) {
+                    if (watch.lost(network)) backend.networkLost()
+                }
             })
         } catch (e: RuntimeException) {
+            // Without callbacks there may never be an online report. Fall back to timed retries.
+            backend.networkChanged()
             Log.w(TAG, "watch the network: ${e.javaClass.name}")
         }
     }

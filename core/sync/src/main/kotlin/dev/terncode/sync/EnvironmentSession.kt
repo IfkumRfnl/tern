@@ -1,3 +1,4 @@
+// Reconnect policy ported from T3 Code packages/client-runtime/src/connection/supervisor.ts at 5183ba4378 (MIT, see NOTICE).
 package dev.terncode.sync
 
 import dev.terncode.sync.outbox.OutboxCommand
@@ -6,6 +7,7 @@ import dev.terncode.sync.outbox.OutboxTransport
 import dev.terncode.sync.outbox.OutboxStatus
 import dev.terncode.sync.shell.ShellIdentity
 import dev.terncode.sync.shell.ShellListener
+import kotlin.math.roundToLong
 
 /**
  * `Blocked`: trying again by itself would not help. `Paused`: the process died while it was being connected, and only the user
@@ -56,13 +58,19 @@ class EnvironmentSession(
     private var begun = false
     private var isClosed = false
 
-    /** The app is not in front. [begunAway]: nor was it when the present attempt began. */
-    private var isAway = false
-    private var begunAway = false
+    private var awaySince: Long? = null
+    private var unusedSince: Long? = null
+    private var usedInBackground = false
+    private var offline = false
+    private var wokeDuringSetup = false
+    private val resting: Boolean get() = unusedSince?.let { clock.elapsedMillis() - it >= CONNECTS_AFTER_USE } == true
 
     /** Answers of an attempt that ended are not listened to. */
     private var attempt = 0
     private var failures = 0
+    private var backoffFailures = 0
+    private var approvalWaits = 0
+    private var retryAfterWake = false
 
     /** Attempts that failed since it was last connected for a while. */
     val retries: Int get() = failures
@@ -74,6 +82,8 @@ class EnvironmentSession(
 
     /** Looks for a socket in the place of one that may be dead: see [replaceSilent]. */
     private var spare: Replacement? = null
+    private var probeExpiry: Cancellable? = null
+    private var startReplacement: Cancellable? = null
     private val mark = Marked(ports)
     private val avoided = Avoided(clock)
 
@@ -93,7 +103,6 @@ class EnvironmentSession(
      * the first call, before any network.
      */
     fun start() {
-        isAway = false
         if (running || isClosed) return
         running = true
         if (!begun) {
@@ -111,6 +120,7 @@ class EnvironmentSession(
     fun stop() {
         if (!running) return
         running = false
+        resetRetries()
         end()
         sync.disconnected()
         sync.flush()
@@ -133,7 +143,8 @@ class EnvironmentSession(
     fun retryNow() {
         if (!running || status.state == SessionState.Ready) return
         avoided.clear()
-        connect()
+        resetRetries()
+        connect(ignoreOffline = true)
     }
 
     /** The machine told of addresses that it has, or does not have any more. */
@@ -148,48 +159,80 @@ class EnvironmentSession(
 
     /** The app is not in front any more. What waits to be written is written. */
     fun background() {
-        isAway = true
+        if (awaySince == null) awaySince = clock.elapsedMillis()
+        if (!usedInBackground && unusedSince == null) unusedSince = clock.elapsedMillis()
         sync.flush()
     }
 
-    /**
-     * The app came to the foreground: whatever happened meanwhile, find out now. An attempt that began while the app was
-     * away begins again: Android may have cut its network, and it would only run into its limit.
-     */
+    /** A transfer or message needs this machine even while the app is away. */
+    fun backgroundUse(active: Boolean) {
+        if (active == usedInBackground) return
+        usedInBackground = active
+        if (awaySince == null) return
+        unusedSince = if (active) null else clock.elapsedMillis()
+        resetRetries()
+        if (running && status.state == SessionState.Backoff) connect()
+    }
+
+    /** T3 mobile app-state-wakeups.ts: probe on a brief switch, replace stalled attempts after a long suspension. */
     fun foreground() {
-        isAway = false
+        val longResume = awaySince?.let { clock.elapsedMillis() - it >= LONG_BACKGROUND } == true
+        awaySince = null
+        unusedSince = null
+        usedInBackground = false
         if (!running) return
-        if (begunAway && status.state in CONNECTING) {
-            avoided.clear()
+        avoided.clear()
+        if (longResume && status.state in CONNECTING) {
+            resetRetries()
             return connect()
         }
+        if (status.state in CONNECTING) wokeDuringSetup = true
         when (status.state) {
             SessionState.Backoff, SessionState.Blocked -> {
-                if (begunAway) avoided.clear()
+                resetRetries()
                 connect()
             }
             SessionState.Ready -> {
                 mark.set()
-                probe(resume = true)
-                sync.resubscribe()
+                probe(resume = true, longResume = longResume)
+                if (betterDue == null) lookForBetter()
             }
             SessionState.Authorizing, SessionState.Opening, SessionState.ConfigSync -> mark.set()
             SessionState.Idle, SessionState.Resolving, SessionState.Paused -> Unit
         }
     }
 
+    /** Wait for the next network instead of retrying a path Android knows is down. */
+    fun networkLost() {
+        offline = true
+        if (!running || status.state == SessionState.Blocked || status.state == SessionState.Paused) return
+        if (status.state == SessionState.Ready) {
+            probe(resume = false)
+            return
+        }
+        end()
+        sync.disconnected()
+        tell(SessionStatus(SessionState.Backoff, problem = SessionProblem.Unreachable))
+    }
+
     /** The default network is another one. A socket can live on (a VPN): it has until another is there to show it, see [probe]. */
     fun networkChanged() {
+        offline = false
         if (!running) return
         avoided.clear()
         when (status.state) {
             SessionState.Ready -> {
+                if (resting) return
                 probe(resume = false)
                 betterPause = BETTER_FIRST
                 lookForBetter()
             }
             SessionState.Idle, SessionState.Blocked, SessionState.Paused -> Unit
-            else -> connect()
+            in CONNECTING -> wokeDuringSetup = true
+            else -> {
+                resetRetries()
+                connect()
+            }
         }
     }
 
@@ -210,6 +253,10 @@ class EnvironmentSession(
         early = null
         spare?.cancel()
         spare = null
+        probeExpiry?.cancel()
+        probeExpiry = null
+        startReplacement?.cancel()
+        startReplacement = null
         better?.cancel()
         better = null
         betterDue?.cancel()
@@ -229,9 +276,14 @@ class EnvironmentSession(
         guard = clock.after(millis) { if (mine == attempt) fail(SessionProblem.Unreachable) }
     }
 
-    private fun connect() {
+    private fun connect(ignoreOffline: Boolean = false) {
         end()
-        begunAway = isAway
+        if (resting || offline && !ignoreOffline) {
+            if (resting) resetRetries()
+            tell(SessionStatus(SessionState.Backoff, problem = status.problem ?: SessionProblem.Unreachable))
+            return
+        }
+        wokeDuringSetup = false
         val mine = attempt
         tell(SessionStatus(SessionState.Resolving, problem = status.problem))
         sync.shell.connecting()
@@ -392,6 +444,7 @@ class EnvironmentSession(
         if (better != null) return
         betterDue?.cancel()
         betterDue = null
+        if (resting || offline) return
         val wanted = usable().filter { it.rank < used.rank }
         if (wanted.isEmpty()) return
         val mine = attempt
@@ -430,7 +483,7 @@ class EnvironmentSession(
     }
 
     private fun stable() {
-        failures = 0
+        resetRetries()
         val mine = attempt
         guard = clock.after(MINUTE - STABLE) { if (mine == attempt) mark.stable() }
     }
@@ -441,23 +494,36 @@ class EnvironmentSession(
      * `RESUME_REPLACEMENT_AFTER`), since a healthy one answers sooner. The limits are T3's (`probeTimeoutFor`): around the
      * world an answer may take longer than three seconds on a line that works, and hanging up only makes it slower.
      */
-    private fun probe(resume: Boolean) {
+    private fun probe(resume: Boolean, longResume: Boolean = false) {
         val open = socket ?: return
         val used = status.route ?: return
         val mine = attempt
         val before = open.received
         open.ping()
-        if (resume) clock.after(RESUME_REPLACEMENT_AFTER) { if (mine == attempt && open.received == before) replaceSilent(open, before, used, hasMoved = false) }
-        else {
-            // What was begun on the old network hangs.
+        probeExpiry?.cancel()
+        startReplacement?.cancel()
+        if (!resume || longResume) {
             spare?.cancel()
             spare = null
-            replaceSilent(open, before, used, hasMoved = true)
         }
-        // Out of the machine's own network its address there is silent at once, and there may be another way that is not tried yet.
-        val routes = usable()
-        val limit = if (used.isSecure) FAR_PROBE_LIMIT else if (resume && routes.size > 1 && routes.none { it.isSecure }) NEARBY_PROBE_LIMIT else PROBE_LIMIT
-        clock.after(limit) { if (mine == attempt && open.received == before) fail(SessionProblem.Lost) }
+        if (resume) {
+            startReplacement = clock.after(RESUME_REPLACEMENT_AFTER) {
+                if (mine == attempt && open.received == before) replaceSilent(open, before, used, hasMoved = false)
+            }
+        } else if (open.received == before) replaceSilent(open, before, used, hasMoved = true)
+        val limit = when {
+            longResume -> LONG_RESUME_PROBE_LIMIT
+            offline -> PROBE_LIMIT
+            used.isSecure -> FAR_PROBE_LIMIT
+            else -> PROBE_LIMIT
+        }
+        probeExpiry = clock.after(limit) {
+            if (mine == attempt && open.received == before) {
+                resetRetries()
+                sync.disconnected()
+                connect()
+            }
+        }
     }
 
     /**
@@ -466,7 +532,7 @@ class EnvironmentSession(
      * without one may be another machine's, so that has to say who it is before it gets a token.
      */
     private fun replaceSilent(open: LinkSocket, before: Long, used: Route, hasMoved: Boolean) {
-        if (spare != null) return
+        if (spare != null || resting || offline) return
         val routes = usable()
         val direct = if (used.isSecure) listOf(used) else listOfNotNull(used.takeUnless { hasMoved }, routes.firstOrNull { it.isSecure })
         val asked = if (hasMoved && !used.isSecure) routes.filterNot { it.isSecure } else emptyList()
@@ -484,7 +550,8 @@ class EnvironmentSession(
             else -> Unit
         }
         end()
-        wait = clock.after(delay()) { connect() }
+        if (!resting && !offline) wait = clock.after(delay(problem)) { connect() }
+        else if (resting) resetRetries()
         sync.disconnected()
         tell(SessionStatus(SessionState.Backoff, problem = problem))
     }
@@ -495,9 +562,31 @@ class EnvironmentSession(
         tell(SessionStatus(SessionState.Blocked, problem = problem))
     }
 
-    private fun delay(): Long {
-        val base = DELAYS[minOf(failures++, DELAYS.size - 1)]
-        return (base * (1 + JITTER * (2 * ports.random() - 1))).toLong()
+    private fun resetRetries() {
+        failures = 0
+        backoffFailures = 0
+        approvalWaits = 0
+        retryAfterWake = false
+    }
+
+    private fun delay(problem: SessionProblem): Long {
+        val established = status.state == SessionState.Ready
+        val firstLoss = established && failures == 0
+        failures++
+        val approval = problem == SessionProblem.ApprovalPending
+        if (approval && ++approvalWaits <= FAST_APPROVAL_RETRIES) {
+            retryAfterWake = false
+            return APPROVAL_DELAY
+        }
+        backoffFailures++
+        // A wake consumed during a failed setup shortens just one wait, never two in a row.
+        retryAfterWake = wokeDuringSetup && !established && !retryAfterWake && backoffFailures > 1 &&
+            (problem == SessionProblem.Unreachable || problem == SessionProblem.Lost)
+        if (firstLoss) return (250 * (0.5 + ports.random() / 2)).roundToLong()
+        val exponent = if (retryAfterWake) 1 else minOf(backoffFailures, 9)
+        val half = minOf(300_000L, 1_000L shl exponent) / 2
+        val wait = (half + half * ports.random()).roundToLong()
+        return if (approval) maxOf(APPROVAL_DELAY, wait) else wait
     }
 
     private inner class Commands : OutboxTransport {
@@ -526,18 +615,15 @@ class EnvironmentSession(
     private companion object {
         val CONNECTING = setOf(SessionState.Resolving, SessionState.Authorizing, SessionState.Opening, SessionState.ConfigSync)
         val LASTING = setOf(SessionProblem.NotPaired, SessionProblem.ClientTooOld, SessionProblem.ServerTooOld, SessionProblem.NoRoute)
-        // Give a brief network interruption about half a minute of quick retries. A sleeping
-        // machine gets progressively longer pauses, up to 200–300 seconds with jitter.
-        val DELAYS = longArrayOf(
-            250, 500, 1_000, 2_000, 4_000, 4_000, 4_000, 4_000, 4_000, 4_000,
-            8_000, 16_000, 32_000, 64_000, 128_000, 250_000,
-        )
-        const val JITTER = 0.2
+        const val FAST_APPROVAL_RETRIES = 150
+        const val APPROVAL_DELAY = 4_000L
+        const val CONNECTS_AFTER_USE = 30_000L
         const val STABLE = 30_000L
         const val MINUTE = 60_000L
         const val PROBE_LIMIT = 3_000L
         const val FAR_PROBE_LIMIT = 15_000L
-        const val NEARBY_PROBE_LIMIT = 750L
+        const val LONG_BACKGROUND = 10_000L
+        const val LONG_RESUME_PROBE_LIMIT = 1_500L
         const val RESUME_REPLACEMENT_AFTER = 150L
         const val TICKET_PATIENCE = 1_200L
         const val BETTER_FIRST = 60_000L

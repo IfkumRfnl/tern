@@ -163,7 +163,7 @@ internal class LinkMenus(
         val path = chip.relativePath ?: chip.fullPath ?: return
         app.scope.launch {
             app.overlays?.toast("Fetching the file…")
-            backend.staying { CopyNote.during(context, chip.name, null) { seen -> backend.files.fetch(place.environmentId, place.resource(path), chip.name, again = true, seen = seen) { app.overlays?.toast(it) } } }?.let { then(it) }
+            backend.staying(place.environmentId) { CopyNote.during(context, chip.name, null) { seen -> backend.files.fetch(place.environmentId, place.resource(path), chip.name, again = true, seen = seen) { app.overlays?.toast(it) } } }?.let { then(it) }
         }
     }
 

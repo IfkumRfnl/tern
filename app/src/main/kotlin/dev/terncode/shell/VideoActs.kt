@@ -36,7 +36,7 @@ internal fun videoAct(app: AppModel, context: Context, environmentId: String, vi
     val resource = VideoDesk.resourceOf(video, forge)
     app.scope.launch {
         when (act) {
-            PictureAct.Save -> saveVideo(app, context, backend, video.name, VideoMarks.mimeOf(video)) { out, room, seen ->
+            PictureAct.Save -> saveVideo(app, context, backend, environmentId, video.name, VideoMarks.mimeOf(video)) { out, room, seen ->
                 val took = resource?.let { backend.calls(environmentId).file(it).take(out, room, seen) }
                 // One the machine may not read on the web is there for everybody, as T3 has it.
                 if (took == Took.Whole) null
@@ -46,7 +46,7 @@ internal fun videoAct(app: AppModel, context: Context, environmentId: String, vi
             PictureAct.Share, PictureAct.Copy -> {
                 app.overlays?.toast("Fetching the video…")
                 var why: String? = null
-                val shared = backend.staying {
+                val shared = backend.staying(environmentId) {
                     CopyNote.during(context, video.name, null) { seen ->
                         why = NOT_THERE
                         (resource?.let { backend.files.fetch(environmentId, it, video.name, again = false, seen = seen) { words -> why = words } }
@@ -83,13 +83,13 @@ private suspend fun written(file: File, out: OutputStream): Boolean = withContex
 internal suspend fun saveVideo(app: AppModel, context: Context, environmentId: String, resource: JsonObject, name: String) {
     val backend = app.phone?.backend ?: return
     val machine = backend.calls(environmentId)
-    saveVideo(app, context, backend, name, VideoMarks.mimeOf(AttachmentMark("", name, false))) { out, room, seen -> machine.file(resource).take(out, room, seen).takeIf { it != Took.Whole }?.words(machine.name) }
+    saveVideo(app, context, backend, environmentId, name, VideoMarks.mimeOf(AttachmentMark("", name, false))) { out, room, seen -> machine.file(resource).take(out, room, seen).takeIf { it != Took.Whole }?.words(machine.name) }
 }
 
 /** One that is on the phone already. */
 internal suspend fun saveVideo(app: AppModel, context: Context, file: File) {
     val backend = app.phone?.backend ?: return
-    saveVideo(app, context, backend, file.name, VideoMarks.mimeOf(AttachmentMark("", file.name, false))) { out, _, _ -> if (written(file, out)) null else NO_ROOM }
+    saveVideo(app, context, backend, null, file.name, VideoMarks.mimeOf(AttachmentMark("", file.name, false))) { out, _, _ -> if (written(file, out)) null else NO_ROOM }
 }
 
 /**
@@ -97,7 +97,7 @@ internal suspend fun saveVideo(app: AppModel, context: Context, file: File) {
  * large one does not need its room twice, and is not to be seen before it is whole. It goes on when the user leaves the screen or
  * the app. [write]: all of it, at most so many bytes; null when it is there, else why not.
  */
-private suspend fun saveVideo(app: AppModel, context: Context, backend: Backend, name: String, mime: String, write: suspend (OutputStream, Long, Seen) -> String?) = backend.staying {
+private suspend fun saveVideo(app: AppModel, context: Context, backend: Backend, environmentId: String?, name: String, mime: String, write: suspend (OutputStream, Long, Seen) -> String?) = backend.staying(environmentId) {
     app.overlays?.toast("Saving video…")
     val resolver = context.contentResolver
     val problem = CopyNote.during(context, name, STOPPED) { seen -> withContext(Dispatchers.IO) {
